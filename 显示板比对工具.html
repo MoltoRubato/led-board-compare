@@ -6,7 +6,8 @@
 <title>显示板比对工具</title>
 <style>
 :root { --ink:#1d2327; --muted:#5d6970; --line:#dde3e6; --bg:#f6f7f7; --card:#fff; --accent:#1f5f8b;
-        --pass:#1f7a4d; --warn:#9a6700; --fail:#b42318; --std:#d99a00; --test:#2f80ed; }
+        --pass:#1f7a4d; --warn:#9a6700; --fail:#b42318; --std:#d99a00; --test:#2f80ed;
+        --motion-ease-out: cubic-bezier(0.23, 1, 0.32, 1); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--ink);
@@ -105,8 +106,77 @@ a.btn { display: inline-block; text-decoration: none; }
 .boards .why-cell { overflow-wrap: anywhere; }
 .boards .link { width: 2.5em; white-space: nowrap; text-align: right; }
 
+.probing main { visibility: hidden; }
+.tabs { display: flex; gap: 24px; margin: 0 0 16px; border-bottom: 1px solid var(--line); }
+.tabs [role=tab] { font: inherit; font-weight: 600; color: var(--muted); background: none; border: 0;
+                   border-bottom: 2px solid transparent; margin: 0 0 -1px; padding: 8px 0; cursor: pointer; }
+.tabs [role=tab][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tabs [role=tab]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .tabs [role=tab]:hover { color: var(--ink); } }
+
+.card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 12px; }
+.card-head h2 { margin: 0; }
+.card-head .actions { margin: 0; }
+.form { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px 16px; align-items: center; }
+.form .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.form .error { grid-column: 2; margin: -4px 0 0; }
+.field.path { flex: 1 1 20em; width: auto; min-width: 0; }
+.field.num { width: 5em; font-variant-numeric: tabular-nums; }
+select.field { width: auto; min-width: 12em; block-size: calc(1.5em + 18px); } /* Chrome ignores line-height on a select */
+.field[aria-invalid="true"] { border-color: var(--fail); }
+.watch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.watch-status { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.watch-status.bad { color: var(--fail); }
+.pending { color: var(--warn); }
+.today { margin: 0; font-variant-numeric: tabular-nums; }
+.today span { white-space: nowrap; } /* a line breaks between counts, never inside one */
+.empty { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; color: var(--muted); }
+
+.day-runs { list-style: none; margin: 12px 0 0; padding: 0; }
+.day-run { border-top: 1px solid var(--line); }
+.day-run-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 0; }
+.day-run-toggle { flex: 1 1 42em; min-width: 0; display: grid; align-items: baseline; gap: 12px;
+                  grid-template-columns: 12px 5em minmax(0, 1fr) 4.5em 18em;
+                  font: inherit; color: inherit; text-align: left; background: none; border: 0; border-radius: 6px; padding: 6px 0; }
+button.day-run-toggle { cursor: pointer; }
+button.day-run-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.day-run-toggle .when, .day-run-toggle .counts { color: var(--muted); font-variant-numeric: tabular-nums; }
+.day-run-toggle .name { overflow-wrap: anywhere; }
+.day-run-toggle .reason { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-run-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chev { align-self: center; }
+button .chev::before { content: ''; display: block; width: 6px; height: 6px; margin: 0 auto;
+                       border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.day-run.open .chev::before { transform: rotate(45deg); }
+.day-run-body { display: grid; grid-template-rows: 0fr; }
+.day-run-body > div { min-height: 0; overflow: hidden; visibility: hidden; }
+.day-run.open .day-run-body { grid-template-rows: 1fr; }
+.day-run.open .day-run-body > div { visibility: visible; }
+.day-run-detail { padding: 8px 0 16px 24px; }
+.day-run-detail .error { margin: 0; }
+@keyframes run-in { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  .day-run-body { transition: grid-template-rows 200ms var(--motion-ease-out); }
+  .day-run-body > div { transition: visibility 0s 200ms; }
+  .day-run.open .day-run-body > div { transition: visibility 0s; }
+  button .chev::before { transition: transform 150ms var(--motion-ease-out); }
+  .day-run.new { display: grid; grid-template-rows: 1fr; animation: run-in 200ms var(--motion-ease-out); }
+  .day-run.new > div { min-height: 0; overflow: hidden; }
+}
+
 @media (max-width: 720px) {
   .choice, .drops, .imgs, .map, .run-body { grid-template-columns: 1fr; }
+  .form { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .form > label:not(:first-child) { margin-top: 8px; }
+  .form .error { grid-column: 1; margin: 0; }
+  .field.path { flex-basis: 0; } /* keeps 选择 and 打开 beside their own folder */
+  .day-run-toggle { grid-template-columns: 12px auto minmax(0, 1fr); row-gap: 2px;
+                    grid-template-areas: "chev when tag" ". name name" ". counts counts"; }
+  .day-run-toggle .chev { grid-area: chev; } .day-run-toggle .when { grid-area: when; }
+  .day-run-toggle .name { grid-area: name; } .day-run-toggle .tag { grid-area: tag; }
+  .day-run-toggle .counts { grid-area: counts; }
+  .day-run-actions { padding-inline-start: 24px; }
+  .day-run-detail { padding-inline-start: 0; }
 }
 @media print {
   .step, .result-actions { display: none !important; }
@@ -119,50 +189,124 @@ a.btn { display: inline-block; text-decoration: none; }
 <main>
   <h1>显示板比对</h1>
 
-  <section class="card step" id="step-video">
-    <h2>1. 选择视频</h2>
-    <div class="choice" role="radiogroup" aria-label="视频方式">
-      <button type="button" role="radio" aria-checked="true" data-mode="one"><b>一段视频</b><span>标准板和被测板在同一画面（推荐，光线一样，颜色比得准）</span></button>
-      <button type="button" role="radio" aria-checked="false" data-mode="two"><b>两段视频</b><span>标准板一段，被测板一段</span></button>
-    </div>
-    <div class="drops">
-      <label class="drop" data-role="ref"><input type="file" accept="video/*,.mp4,.mov,.webm,.m4v" class="vh">
-        <b data-title>选择视频</b><span data-name>点这里选择，或把视频拖进来</span></label>
-      <label class="drop" data-role="test" hidden><input type="file" accept="video/*,.mp4,.mov,.webm,.m4v" class="vh">
-        <b data-title>被测视频</b><span data-name>点这里选择，或把视频拖进来</span></label>
-    </div>
-    <p class="note">录像时手机尽量不动，避开灯光反光，画面调暗一点，白色段不要亮成一片白。</p>
-    <p class="error" id="video-error" role="alert" hidden></p>
-  </section>
+  <div class="tabs" role="tablist" aria-label="比对方式" hidden>
+    <button type="button" role="tab" id="tab-auto" aria-controls="auto" aria-selected="false" tabindex="-1" data-tab="auto">自动比对</button>
+    <button type="button" role="tab" id="tab-single" aria-controls="single" aria-selected="true" data-tab="single">单次比对</button>
+  </div>
 
-  <section class="card step" id="step-mark" hidden>
-    <h2>2. 标出显示屏</h2>
-    <p class="hint" id="hint"></p>
-    <div class="marks" id="marks"></div>
-    <div class="actions">
-      <button type="button" class="btn" id="undo">撤销一个点</button>
-      <button type="button" class="btn" id="clear">全部重标</button>
-    </div>
-    <div class="actions" id="save-box" hidden>
-      <label class="inline">模板名 <input type="text" class="field" id="template-name" value="默认" maxlength="40"></label>
-    </div>
-    <p class="note" id="save-note" aria-live="polite" hidden></p>
-  </section>
+  <div id="auto" hidden>
+    <section class="card" aria-labelledby="settings-title">
+      <div class="card-head"><h2 id="settings-title">设置</h2><span class="muted" id="settings-saved" role="status"></span></div>
+      <div class="form">
+        <label for="inbox">视频文件夹</label>
+        <div class="ctl">
+          <input type="text" class="field path" id="inbox" data-key="inbox" placeholder="例如 D:\待测视频" spellcheck="false" autocomplete="off" aria-describedby="inbox-error">
+          <button type="button" class="btn" data-pick="inbox" data-title="选择视频文件夹">选择</button>
+          <button type="button" class="btn" data-open-key="inbox">打开</button>
+        </div>
+        <p class="error" id="inbox-error" hidden></p>
 
-  <section class="card" id="step-run" hidden>
-    <div class="actions" style="margin:0">
-      <button type="button" class="btn primary" id="start" disabled>开始比对</button>
-      <button type="button" class="btn" id="cancel" hidden>停止</button>
-    </div>
-    <div class="progress" id="progress" hidden><div></div></div>
-    <p class="muted" id="progress-text" aria-live="polite"></p>
-  </section>
+        <label for="outbox">结果文件夹</label>
+        <div class="ctl">
+          <input type="text" class="field path" id="outbox" data-key="outbox" placeholder="例如 D:\比对结果" spellcheck="false" autocomplete="off" aria-describedby="outbox-error">
+          <button type="button" class="btn" data-pick="outbox" data-title="选择结果文件夹">选择</button>
+          <button type="button" class="btn" data-open-key="outbox">打开</button>
+        </div>
+        <p class="error" id="outbox-error" hidden></p>
 
-  <section id="results" hidden></section>
+        <label for="template">模板</label>
+        <div class="ctl">
+          <select class="field" id="template" data-key="template" aria-describedby="template-error"></select>
+          <button type="button" class="btn" id="new-template">新建模板</button>
+        </div>
+        <p class="error" id="template-error" hidden></p>
+
+        <label for="ref_board">标准板</label>
+        <div class="ctl">每段视频里的第
+          <input type="number" class="field num" id="ref_board" data-key="ref_board" min="1" max="40" step="1" inputmode="numeric" aria-describedby="ref_board-error"> 号板</div>
+        <p class="error" id="ref_board-error" hidden></p>
+
+        <label for="boards">板数</label>
+        <div class="ctl">每段视频应有
+          <input type="number" class="field num" id="boards" data-key="boards" min="2" max="40" step="1" inputmode="numeric" placeholder="不限" aria-describedby="boards-hint boards-error">
+          <span id="boards-hint">块板（含标准板）</span></div>
+        <p class="error" id="boards-error" hidden></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="watch-bar">
+        <button type="button" class="btn primary" id="watch-toggle">开始自动比对</button>
+        <p class="watch-status" id="watch-status" role="status"></p>
+      </div>
+      <p class="note pending" id="watch-pending" hidden>当日汇总表正在被 Excel 打开，关掉后会自动更新</p>
+    </section>
+
+    <section class="card" aria-labelledby="today-title">
+      <div class="card-head" id="today-head">
+        <h2 id="today-title">今天</h2>
+        <div class="actions">
+          <button type="button" class="btn" id="open-summary">打开当日汇总表</button>
+          <button type="button" class="btn" data-open-key="outbox">打开结果文件夹</button>
+        </div>
+      </div>
+      <p class="today" id="today-counts" hidden></p>
+      <div class="empty" id="runs-empty" hidden>
+        <span>把视频放进视频文件夹，就会自动比对</span>
+        <button type="button" class="btn" data-open-key="inbox">打开视频文件夹</button>
+      </div>
+      <ol class="day-runs" id="day-runs" aria-label="今天比对过的视频"></ol>
+    </section>
+  </div>
+
+  <div id="single">
+    <section class="card step" id="step-video">
+      <h2>1. 选择视频</h2>
+      <div class="choice" role="radiogroup" aria-label="视频方式">
+        <button type="button" role="radio" aria-checked="true" data-mode="one"><b>一段视频</b><span>标准板和被测板在同一画面（推荐，光线一样，颜色比得准）</span></button>
+        <button type="button" role="radio" aria-checked="false" data-mode="two"><b>两段视频</b><span>标准板一段，被测板一段</span></button>
+      </div>
+      <div class="drops">
+        <label class="drop" data-role="ref"><input type="file" accept="video/*,.mp4,.mov,.webm,.m4v" class="vh">
+          <b data-title>选择视频</b><span data-name>点这里选择，或把视频拖进来</span></label>
+        <label class="drop" data-role="test" hidden><input type="file" accept="video/*,.mp4,.mov,.webm,.m4v" class="vh">
+          <b data-title>被测视频</b><span data-name>点这里选择，或把视频拖进来</span></label>
+      </div>
+      <p class="note">录像时相机不要动，避开灯光反光，画面调暗一点，白色段不要亮成一片白。</p>
+      <p class="error" id="video-error" role="alert" hidden></p>
+    </section>
+
+    <section class="card step" id="step-mark" hidden>
+      <h2>2. 标出显示屏</h2>
+      <p class="hint" id="hint"></p>
+      <div class="marks" id="marks"></div>
+      <div class="actions">
+        <button type="button" class="btn" id="undo">撤销一个点</button>
+        <button type="button" class="btn" id="clear">全部重标</button>
+      </div>
+      <div class="actions" id="save-box" hidden>
+        <label class="inline">模板名 <input type="text" class="field" id="template-name" value="默认" maxlength="40"></label>
+      </div>
+      <p class="note" id="save-note" aria-live="polite" hidden></p>
+    </section>
+
+    <section class="card" id="step-run" hidden>
+      <div class="actions" style="margin:0">
+        <button type="button" class="btn primary" id="start" disabled>开始比对</button>
+        <button type="button" class="btn" id="cancel" hidden>停止</button>
+      </div>
+      <div class="progress" id="progress" hidden><div></div></div>
+      <p class="muted" id="progress-text" aria-live="polite"></p>
+    </section>
+
+    <section id="results" hidden></section>
+  </div>
 </main>
 
 <script>
 'use strict';
+// Served by the local engine, the page waits for the engine's answer before it shows a screen, so it does not jump.
+if (/^https?:$/.test(location.protocol)) document.body.classList.add('probing');
 
 // ======================================================================= settings
 // Same numbers as the Python version (led_compare.py). They were tuned on real recordings.
@@ -1675,7 +1819,9 @@ async function download() {
 // ----------------------------------------------------------------------- local engine
 // Opened from the local engine (start.bat), the page lets the engine do the work: it is faster, finds every
 // board by itself, and takes one video after another.
-const engine = { on: false, uploads: new WeakMap(), standard: null, expected: null, queue: [], busy: false };
+// `local`: this computer's own browser, which may also use the automatic comparison.
+const engine = { on: false, local: false, uploads: new WeakMap(), standard: null, expected: null, queue: [], busy: false };
+const LOST = '连不上本机程序。请确认“显示板比对工具”窗口还开着。';
 
 async function findEngine() {
   if (!/^https?:$/.test(location.protocol)) return;
@@ -1686,13 +1832,45 @@ async function findEngine() {
   }
   $('#save-box').hidden = !engine.on;
   renderMarks();
+  if (engine.on) await setUpAuto();
 }
 
 async function api(path, body) {
-  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let res;
+  try {
+    res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch {
+    throw new Error(LOST);
+  }
   const data = await res.json();
   if (!data.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
+}
+
+// Opens a file or folder on this computer. `report` shows the reason when it cannot, and clears it when it can.
+async function openPath(path, report) {
+  try {
+    await api('/api/open', { path });
+    report('');
+  } catch (err) {
+    report(err.message);
+  }
+}
+
+// A reporter for openPath that shows its message right after `el`.
+function noteAfter(el) {
+  return (text) => {
+    let note = el.nextElementSibling;
+    if (!note || !note.classList.contains('open-error')) {
+      if (!text) return;
+      note = document.createElement('p');
+      note.className = 'error open-error';
+      note.setAttribute('role', 'alert');
+      el.after(note);
+    }
+    note.textContent = text;
+    note.hidden = !text;
+  };
 }
 
 // The engine reads a video by its path. A browser does not tell the path, so the page sends each file once.
@@ -1737,7 +1915,9 @@ async function engineCompare(progress) {
 function showSaved(r) {
   const note = $('#save-note');
   note.hidden = false;
-  note.textContent = `已保存为模板“${r.name}”：画面里找到 ${r.boards} 块板，标的是 ${r.ref_board} 号。其他软件调用时写 "template": "${r.name}"。`;
+  note.textContent = `已保存为模板“${r.name}”：画面里找到 ${r.boards} 块板，标的是 ${r.ref_board} 号。`
+    + (engine.local ? '现在自动比对里也能选这个模板了。' : '') + `其他软件调用时写 "template": "${r.name}"。`;
+  if (engine.local) loadTemplates();
   const link = document.createElement('a');
   link.href = '/api'; link.target = '_blank'; link.textContent = '接口说明';
   note.append(' ', link);
@@ -1770,22 +1950,33 @@ function runCard(name) {
 }
 
 const BOARD_CSS = { pass: 'pass', warn: 'warn', fail: 'fail', error: 'fail', standard: 'outside' };
+const countsText = (c) => `合格 ${c.pass} · 需复核 ${c.warn} · 不合格 ${c.fail}` + (c.error ? ` · 出错 ${c.error}` : '');
 
-function fillRun(card, r) {
-  const c = r.counts, rows = r.boards.map((b) => {
+// The numbered picture next to one row per board.
+function runBody(r) {
+  const rows = r.boards.map((b) => {
     const link = b.report_url ? `<a href='${b.report_url}' target='_blank' rel='noopener'>详情</a>` : '';
     return `<tr><td class='no'>${b.n}号</td><td class='tag ${BOARD_CSS[b.verdict]}'>${esc(b.verdict_text)}</td>`
       + `<td class='why-cell'>${esc(b.reasons.join('；'))}</td><td class='link'>${link}</td></tr>`;
   }).join('');
+  const picture = r.picture_url
+    ? `<a href='${r.picture_url}' target='_blank' rel='noopener'><img src='${r.picture_url}' alt='每块板的编号'></a>` : '';
+  return `<div class='run-body'>${picture}<table class='boards'><tbody>${rows}</tbody></table></div>`;
+}
+
+function fillRun(card, r) {
   $('[data-status]', card).outerHTML = `<span class='tag ${BOARD_CSS[r.verdict]}'>${esc(r.verdict_text)}</span>`
-    + `<span>合格 ${c.pass} · 需复核 ${c.warn} · 不合格 ${c.fail + c.error}</span><span>用时 ${Math.round(r.seconds)} 秒</span>`;
-  card.insertAdjacentHTML('beforeend', (r.error ? `<p class='error'>${esc(r.error)}</p>` : '')
-    + `<div class='run-body'><a href='${r.picture_url}' target='_blank' rel='noopener'><img src='${r.picture_url}' alt='每块板的编号'></a>`
-    + `<table class='boards'><tbody>${rows}</tbody></table></div>`
-    + `<div class='result-actions'><button type='button' class='btn' data-copy>复制文本</button>`
-    + `<a class='btn' href='${r.excel_url}' download>下载 Excel</a>`
+    + `<span>${countsText(r.counts)}</span><span>用时 ${Math.round(r.seconds)} 秒</span>`;
+  // Excel opened in place keeps the links to each board's report working; a downloaded copy would lose them.
+  const excel = engine.local
+    ? "<button type='button' class='btn' data-open='excel'>打开 Excel</button><button type='button' class='btn' data-open='out'>打开文件夹</button>"
+    : `<a class='btn' href='${r.excel_url}' download>下载 Excel</a>`;
+  card.insertAdjacentHTML('beforeend', (r.error ? `<p class='error'>${esc(r.error)}</p>` : '') + runBody(r)
+    + `<div class='result-actions'><button type='button' class='btn' data-copy>复制文本</button>${excel}`
     + `<a class='btn' href='${r.zip_url}' download>下载全部结果</a>`
     + `<a class='btn' href='${r.report_url}' target='_blank' rel='noopener'>打开报告</a></div>`);
+  const report = noteAfter($('.result-actions', card));
+  card.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => openPath(r[b.dataset.open], report)));
   const copy = $('[data-copy]', card);
   copy.addEventListener('click', async () => {
     try {
@@ -1823,7 +2014,246 @@ async function nextVideo() {
   updateHint();
 }
 
+// ----------------------------------------------------------------------- automatic comparison
+// On this computer the engine also watches the video folder and compares each new video by itself.
+// This tab sets its folders once, starts it, and shows each video's result as it arrives.
+const watch = { timer: 0, rows: new Map(), newest: null, settings: null, today: null, templates: [], rendered: false,
+                savedTimer: 0, serial: 0 };
+const TAB_KEY = 'led-compare-tab';
+const tabs = [...document.querySelectorAll('[role=tab]')];
+const currentTab = () => tabs.find((t) => t.getAttribute('aria-selected') === 'true').dataset.tab;
+const watching = () => engine.local && currentTab() === 'auto' && document.visibilityState === 'visible';
+
+async function setUpAuto() {
+  let status;
+  try {
+    status = await (await fetch('/api/watch', { cache: 'no-store' })).json();
+  } catch {
+    return;
+  }
+  if (!status.ok) return;  // another computer on the network: only the single comparison
+  engine.local = true;
+  await loadTemplates();
+  $('.tabs').hidden = false;
+  for (const tab of tabs) {
+    const panel = $(`#${tab.getAttribute('aria-controls')}`);
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', tab.id);
+  }
+  showWatch(status);
+  let saved = null;
+  try { saved = localStorage.getItem(TAB_KEY); } catch { /* private mode: start from the default tab */ }
+  selectTab(['auto', 'single'].includes(saved) ? saved : watch.templates.length ? 'auto' : 'single');
+  watch.rendered = true;
+}
+
+function selectTab(name, focus = false) {
+  for (const tab of tabs) {
+    const on = tab.dataset.tab === name;
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+    $(`#${tab.getAttribute('aria-controls')}`).hidden = !on;
+    if (on && focus) tab.focus();
+  }
+  try { localStorage.setItem(TAB_KEY, name); } catch { /* the choice is only not remembered */ }
+  if (name === 'single') redrawAll();  // a hidden canvas has no size, so its marks were drawn for none
+  pollWatch();
+}
+
+async function loadTemplates() {
+  try {
+    watch.templates = (await (await fetch('/api/templates', { cache: 'no-store' })).json()).templates || [];
+  } catch {
+    return;
+  }
+  const select = $('#template');
+  select.innerHTML = watch.templates.length
+    ? watch.templates.map((t) => `<option>${esc(t)}</option>`).join('') : "<option value=''>还没有模板</option>";
+  select.disabled = !watch.templates.length;
+  if (watch.settings) select.value = watch.settings.template || '';
+}
+
+async function pollWatch() {
+  clearTimeout(watch.timer);
+  if (!watching()) return;
+  try {
+    const query = watch.newest ? `?after=${encodeURIComponent(watch.newest)}` : '';
+    showWatch(await (await fetch(`/api/watch${query}`, { cache: 'no-store' })).json());
+  } catch {
+    setStatus(LOST, true);
+  }
+  clearTimeout(watch.timer);
+  if (watching()) watch.timer = setTimeout(pollWatch, 2000);
+}
+
+function showWatch(s) {
+  if (!s.ok) return setStatus(s.error, true);
+  watch.settings = s.settings;
+  showSettings(s.settings);
+  $('#watch-toggle').textContent = s.settings.running ? '停止自动比对' : '开始自动比对';
+  setStatus(s.message, s.state === 'error');
+  $('#watch-pending').hidden = !s.summary_pending;
+  showToday(s.today);
+  showRuns(s);
+}
+
+// Changes the text only when it changes, so a screen reader reads each new status once.
+function setStatus(text, bad) {
+  const el = $('#watch-status');
+  if (el.textContent !== text) el.textContent = text;
+  el.classList.toggle('bad', bad);
+}
+
+function showSettings(settings) {
+  for (const input of document.querySelectorAll('#auto [data-key]')) {
+    // Leave a field alone while someone types in it, or while it shows a value that was refused.
+    if (input === document.activeElement || input.getAttribute('aria-invalid') === 'true') continue;
+    input.value = settings[input.dataset.key] ?? '';
+    input.dataset.saved = input.value;
+  }
+}
+
+function fieldError(key, text) {
+  const input = $(`#${key}`), el = $(`#${key}-error`);
+  el.textContent = text;
+  el.hidden = !text;
+  if (text) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+}
+
+// Every setting is saved as soon as it changes. The engine uses it from the next video on.
+async function saveSetting(input) {
+  const key = input.dataset.key, value = input.value.trim();
+  if (value === input.dataset.saved && input.getAttribute('aria-invalid') !== 'true') return;
+  try {
+    const s = await api('/api/watch', { [key]: key === 'boards' && !value ? null : value });
+    fieldError(key, '');
+    showWatch(s);
+    input.value = s.settings[key] ?? '';
+    input.dataset.saved = input.value;
+    const saved = $('#settings-saved');
+    saved.textContent = '已保存，从下一段视频开始用';
+    clearTimeout(watch.savedTimer);
+    watch.savedTimer = setTimeout(() => { saved.textContent = ''; }, 3000);
+  } catch (err) {
+    fieldError(key, err.message);
+  }
+}
+
+async function pickFolder(button) {
+  const key = button.dataset.pick, input = $(`#${key}`);
+  button.disabled = true;
+  try {
+    const r = await api('/api/pick-folder', { title: button.dataset.title, start: input.value });
+    if (r.path) {
+      input.value = r.path;
+      await saveSetting(input);
+    }
+  } catch (err) {
+    fieldError(key, err.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function showToday(t) {
+  watch.today = t;
+  const any = t.videos > 0, counts = $('#today-counts');
+  counts.hidden = !any;
+  $('#runs-empty').hidden = any;
+  $('#open-summary').disabled = !any;
+  if (any) {
+    counts.innerHTML = `<span>${t.videos} 段视频</span> · <span>被测板 ${t.boards} 块</span> · <span class='tag pass'>合格 ${t.pass}</span>`
+      + ` · <span class='tag warn'>需复核 ${t.warn}</span> · <span class='tag fail'>不合格 ${t.fail}</span>`
+      + (t.error ? ` · <span class='tag fail'>出错 ${t.error}</span>` : '');
+  }
+}
+
+// Adds new runs at the top and leaves the rows already shown as they are, open or closed.
+function showRuns(s) {
+  const list = $('#day-runs');
+  if (!s.partial) {  // the whole day: drop rows of another day or another results folder
+    const ids = new Set(s.runs.map((r) => r.id));
+    for (const [id, row] of watch.rows) if (!ids.has(id)) { row.remove(); watch.rows.delete(id); }
+  }
+  for (const r of [...s.runs].reverse()) {
+    if (watch.rows.has(r.id)) continue;
+    const row = dayRun(r);
+    if (watch.rendered) {
+      row.classList.add('new');
+      row.addEventListener('animationend', () => row.classList.remove('new'), { once: true });
+    }
+    list.prepend(row);
+    watch.rows.set(r.id, row);
+  }
+  if (!s.partial) for (const r of s.runs) list.append(watch.rows.get(r.id));
+  if (s.runs.length) watch.newest = s.runs[0].id;
+  else if (!s.partial) watch.newest = null;
+}
+
+// One video of the day: a row that opens to the numbered picture and one line per board, or to the whole error.
+function dayRun(r) {
+  const row = document.createElement('li'), id = `run-${++watch.serial}`, can = r.boards.length > 0 || Boolean(r.error);
+  row.className = 'day-run';
+  const summary = `<span class='chev' aria-hidden='true'></span><span class='when'>${esc(r.time)}</span>`
+    + `<span class='name' id='${id}-name'>${esc(r.video)}</span><span class='tag ${BOARD_CSS[r.verdict]}'>${esc(r.verdict_text)}</span>`
+    + (r.error ? `<span class='counts reason'>${esc(r.error)}</span>` : `<span class='counts'>${countsText(r.counts)}</span>`);
+  const head = can
+    ? `<button type='button' class='day-run-toggle' aria-expanded='false' aria-controls='${id}-body'>${summary}</button>`
+    : `<div class='day-run-toggle'>${summary}</div>`;
+  const about = `aria-describedby='${id}-name'`, actions = [];
+  if (r.excel_url) actions.push(`<button type='button' class='btn' data-path='${esc(r.folder)}/结果.xlsx' ${about}>打开 Excel</button>`);
+  if (r.report_url) actions.push(`<a class='btn' href='${r.report_url}' target='_blank' rel='noopener' ${about}>打开报告</a>`);
+  actions.push(`<button type='button' class='btn' data-path='${esc(r.folder)}' ${about}>打开文件夹</button>`);
+  row.innerHTML = `<div><div class='day-run-head'>${head}<div class='day-run-actions'>${actions.join('')}</div></div>`
+    + (can ? `<div class='day-run-body' id='${id}-body'><div><div class='day-run-detail'></div></div></div>` : '') + '</div>';
+  const report = noteAfter($('.day-run-head', row));
+  row.querySelectorAll('[data-path]').forEach((b) => b.addEventListener('click', () => openPath(b.dataset.path, report)));
+  if (can) {
+    const toggle = $('button.day-run-toggle', row), detail = $('.day-run-detail', row);
+    toggle.addEventListener('click', () => {
+      const open = !row.classList.contains('open');
+      if (open && !detail.firstChild) detail.innerHTML = r.error ? `<p class='error'>${esc(r.error)}</p>` : runBody(r);
+      row.classList.toggle('open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+    });
+  }
+  return row;
+}
+
 // ----------------------------------------------------------------------- wiring
+tabs.forEach((tab) => tab.addEventListener('click', () => selectTab(tab.dataset.tab)));
+$('.tabs').addEventListener('keydown', (e) => {
+  const i = tabs.indexOf(document.activeElement);
+  const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (i < 0 || next === undefined) return;
+  e.preventDefault();
+  selectTab(tabs[(next + tabs.length) % tabs.length].dataset.tab, true);
+});
+document.addEventListener('visibilitychange', pollWatch);
+document.querySelectorAll('#auto [data-key]').forEach((input) => {
+  input.addEventListener('change', () => saveSetting(input));
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSetting(input); });
+  input.addEventListener('paste', () => setTimeout(() => saveSetting(input)));
+});
+document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => pickFolder(b)));
+document.querySelectorAll('[data-open-key]').forEach((b) => b.addEventListener('click', () => {
+  const key = b.dataset.openKey, path = watch.settings[key];
+  openPath(path, b.closest('.form') ? (text) => fieldError(key, text) : noteAfter(b.closest('.card-head, .empty')));
+}));
+$('#open-summary').addEventListener('click', (e) => openPath(`${watch.today.date}/当日汇总.xlsx`, noteAfter(e.currentTarget.closest('.card-head'))));
+$('#new-template').addEventListener('click', () => selectTab('single', true));
+$('#watch-toggle').addEventListener('click', async (e) => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  try {
+    showWatch(await api('/api/watch', { running: !watch.settings.running }));
+  } catch (err) {
+    setStatus(err.message, true);
+  } finally {
+    button.disabled = false;
+  }
+});
+
 document.querySelectorAll('.choice button').forEach((b) => b.addEventListener('click', () => !state.running && setMode(b.dataset.mode)));
 document.querySelectorAll('.drop').forEach((drop) => {
   const role = drop.dataset.role, input = $('input', drop);
@@ -1842,7 +2272,7 @@ $('#cancel').addEventListener('click', () => { state.cancel = true; });
 window.addEventListener('resize', () => !state.running && redrawAll());
 
 setMode('one');
-const engineReady = findEngine();
+const engineReady = findEngine().finally(() => document.body.classList.remove('probing'));
 
 // Test hook: only when served over http(s), never when opened from a file.
 (async () => {
@@ -1850,6 +2280,7 @@ const engineReady = findEngine();
   const q = new URLSearchParams(location.search);
   if (!q.get('ref')) return;
   await engineReady;
+  if (engine.local) selectTab('single');
   const quad = (s) => { const v = s.split(',').map(Number); return [0, 2, 4, 6].map((i) => [v[i], v[i + 1]]); };
   setMode(q.get('mode') === 'two' ? 'two' : 'one');
   for (const role of ['ref', 'test']) {

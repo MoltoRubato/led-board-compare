@@ -17,7 +17,7 @@
   python led_compare.py compare --panel templates/默认.json --ref 视频.mp4#0 --test 视频.mp4#1 --out 结果
 
 给其他软件自动调用：
-  python led_compare.py serve     本机网页和 HTTP 接口，接口说明见 http://127.0.0.1:8765/api
+  python led_compare.py serve     本机网页（自动比对、单次比对）和 HTTP 接口，接口说明见 http://127.0.0.1:8765/api
   python led_compare.py watch --panel templates/默认.json --in 待测 --out 结果
                                   监视文件夹：新视频一放进来就自动比对
 
@@ -31,6 +31,7 @@ import argparse
 import base64
 import contextlib
 import csv
+import ctypes
 import functools
 import html
 import json
@@ -97,16 +98,30 @@ def plain_copy(path):
     raise CompareError(f"无法打开视频: {path}。请把视频放到只有英文和数字的文件夹里再试。")
 
 
+def short_name(path):
+    """The old 8.3 form of `path` on Windows, such as C:\\VIDEOS~1\\A~1.MP4. None when it is not plain ASCII."""
+    if os.name != "nt":
+        return None
+    buffer = ctypes.create_unicode_buffer(32768)
+    size = ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, len(buffer))
+    return buffer.value if 0 < size < len(buffer) and buffer.value.isascii() else None
+
+
 @contextlib.contextmanager
 def open_video(path):
-    """OpenCV on Windows can fail on a path with Chinese characters. Then it reads a copy with a plain name."""
+    """OpenCV on Windows can fail on a path with Chinese characters. Then it reads the video by its short
+    name, and when the drive keeps no short names, a copy with a plain name."""
     path = Path(path)
     if not path.is_file():
         raise CompareError(f"找不到视频: {path}")
     cap, copy = capture(str(path)), None
     if not cap.isOpened() and not str(path).isascii():
-        copy = plain_copy(path)
-        cap = capture(str(copy))
+        short = short_name(path)
+        if short:
+            cap = capture(short)
+        if not cap.isOpened():
+            copy = plain_copy(path)
+            cap = capture(str(copy))
     try:
         if not cap.isOpened():
             raise CompareError(f"无法打开视频: {path}")
@@ -189,6 +204,14 @@ def read_image(path):
 def write_image(path, image):
     """cv2.imwrite cannot write to a path with Chinese characters on Windows, so encode the bytes."""
     Path(path).write_bytes(cv2.imencode(".png", image)[1].tobytes())
+
+
+def write_whole(path, text):
+    """Writes `text` through a temporary file, so a program that waits for `path` never reads half of it."""
+    path = Path(path)
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, path)
 
 
 def write_kept_image(path, holder):
@@ -1368,7 +1391,7 @@ def run_compare(panel, ref, test, out, opts):
              "reasons": summary["problems"], "counts": summary["counts"], "report": summary["report"]}
     write_workbook(out / "结果.xlsx", names["test"], names["ref"], summary["verdict"], [board], folder=lambda b: out)
     summary["excel"] = str(out / "结果.xlsx")
-    (out / "result.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_whole(out / "result.json", json.dumps(summary, ensure_ascii=False, indent=2))
     return summary
 
 
@@ -1581,12 +1604,13 @@ def run_batch(panel, ref, test_path, out, opts, expected=None):
               "ref": ref_name, "test": test_path.name, "report": str(out / "report.html"),
               "picture": str(out / "编号.png"), "out": str(out)}
     result["text"] = batch_text(result)
-    (out / "结果.txt").write_text(result["text"], encoding="utf-8")
     write_batch_report(out, result)
     write_workbook(out / "结果.xlsx", test_path.name, ref_name, verdict, boards, error,
                    (out / "编号.png").read_bytes())
     result.update(excel=str(out / "结果.xlsx"), seconds=round(time.monotonic() - started, 1), version=VERSION)
-    (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    # 结果.txt and then result.json come last: a program that waits for either one finds every other file complete.
+    write_whole(out / "结果.txt", result["text"])
+    write_whole(out / "result.json", json.dumps(result, ensure_ascii=False, indent=2))
     log.info("完成：%d 块板，%d 合格，%d 需复核，%d 不合格，用时 %.1f 秒。结果 %s", len(tested), counts["pass"],
              counts["warn"], counts["fail"] + counts["error"], result["seconds"], out / "结果.txt")
     return result
@@ -1635,14 +1659,17 @@ def main(argv=None):
     serve = sub.add_parser("serve", help="打开本机网页和 HTTP 接口")
     serve.add_argument("--host", default="127.0.0.1", help="0.0.0.0 表示允许局域网里的其他电脑调用")
     serve.add_argument("--port", type=int, default=8765)
-    serve.add_argument("--templates", default="templates", help="模板文件夹")
-    serve.add_argument("--results", default="results", help="结果文件夹")
+    serve.add_argument("--templates", default="templates",
+                       help="模板文件夹。settings.json、uploads 和 logs 放在它旁边")
+    serve.add_argument("--results", help="没有 settings.json 时用的结果文件夹，默认 results，给了 --home 时是 HOME/结果")
+    serve.add_argument("--home", help="软件包的文件夹：视频文件夹默认是 HOME/待测视频，结果文件夹默认是 HOME/结果")
     serve.add_argument("--open", action="store_true", help="启动后打开浏览器")
 
     watch = sub.add_parser("watch", help="监视文件夹，新视频自动比对")
     watch.add_argument("--panel", default="templates/默认.json", help="模板文件")
-    watch.add_argument("--in", dest="inbox", default="待测", help="放新视频的文件夹")
-    watch.add_argument("--out", default="结果", help="结果文件夹，每个视频一个子文件夹")
+    watch.add_argument("--in", dest="inbox", help="放新视频的文件夹，默认 待测，给了 --home 时是 HOME/待测视频")
+    watch.add_argument("--out", help="结果文件夹，默认 结果，给了 --home 时是 HOME/结果。里面按日期放，每天一个 当日汇总.xlsx")
+    watch.add_argument("--home", help="软件包的文件夹")
     watch.add_argument("--ref", help="固定的标准视频#板号。不给时，标准板在每个新视频里")
     watch.add_argument("--ref-board", type=int, default=1, help="标准板在新视频里时，它是几号板")
     watch.add_argument("--test-board", default="all", help="比对哪块板：all 是除标准板外的每一块，也可以写板号")
@@ -1677,4 +1704,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # led_service imports this file as led_compare. Without this it would load a second copy, whose
+    # CompareError main() could not catch.
+    sys.modules.setdefault("led_compare", sys.modules[__name__])
     raise SystemExit(main())
