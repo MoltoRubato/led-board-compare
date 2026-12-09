@@ -1,0 +1,1873 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>显示板比对工具</title>
+<style>
+:root { --ink:#1d2327; --muted:#5d6970; --line:#dde3e6; --bg:#f6f7f7; --card:#fff; --accent:#1f5f8b;
+        --pass:#1f7a4d; --warn:#9a6700; --fail:#b42318; --std:#d99a00; --test:#2f80ed; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+       font: 14px/1.5 "Source Han Sans SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; }
+main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 16px; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin: 0 0 16px; }
+.muted { color: var(--muted); }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
+.choice button { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
+                 border-radius: 8px; padding: 10px 12px; cursor: pointer; }
+.choice button[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.choice b { display: block; }
+.choice span { color: var(--muted); font-size: 13px; }
+
+.drops { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.drop { display: block; border: 1px dashed #b8c2c7; border-radius: 8px; padding: 14px 12px; cursor: pointer; min-height: 64px; }
+.drop:hover, .drop.over { border-color: var(--accent); background: #f3f7fa; }
+.drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.drop b { display: block; }
+.drop span { color: var(--muted); font-size: 13px; word-break: break-all; }
+.drop.done { border-style: solid; }
+.drop.done span { color: var(--ink); }
+.note { margin: 12px 0 0; color: var(--muted); }
+.error { margin: 12px 0 0; color: var(--fail); }
+
+.marks { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.mark { margin: 0; }
+.mark-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 6px; }
+.mark-head label { display: flex; align-items: center; gap: 8px; color: var(--muted); flex: 1; justify-content: flex-end; }
+.mark-head input[type=range] { width: 100%; max-width: 260px; margin: 0; accent-color: var(--accent); }
+.mark canvas { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto; border-radius: 4px; cursor: crosshair;
+               background: #000; touch-action: manipulation; }
+.hint { margin: 0 0 12px; font-weight: 600; }
+.hint i { font-style: normal; }
+.hint .std { color: var(--std); } .hint .test { color: var(--test); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+.btn { font: inherit; color: var(--ink); background: var(--card); border: 1px solid #c5ced3; border-radius: 6px;
+       padding: 8px 14px; cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:focus-visible, .choice button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; padding: 10px 22px; }
+.progress { height: 8px; background: #e7ecee; border-radius: 4px; overflow: hidden; margin: 14px 0 6px; }
+.progress div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s ease-out; }
+.locked { pointer-events: none; opacity: 0.6; }
+@media (prefers-reduced-motion: reduce) { .progress div { transition: none; } }
+
+.facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 12px; color: var(--muted); }
+.facts b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.note-box { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 0 0 16px; }
+.map { display: grid; grid-template-columns: minmax(0, 420px) 1fr; gap: 16px; align-items: start;
+       background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 0 0 16px; }
+.map img { width: 100%; display: block; border-radius: 4px; }
+.map p { margin: 0 0 8px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+.state { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 0 0 12px; }
+.head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin: 0 0 10px; }
+.head h3 { font-size: 15px; margin: 0; min-width: 4.5em; font-variant-numeric: tabular-nums; }
+.head span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.head .tag { min-width: 5em; }
+.head .when { min-width: 19.5em; }
+.head .de { min-width: 6.5em; }
+.tag { font-weight: 600; }
+.tag.pass { color: var(--pass); } .tag.warn { color: var(--warn); } .tag.fail { color: var(--fail); } .tag.outside { color: var(--muted); }
+.jump { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 16px; }
+.jump a { text-decoration: none; min-width: 4.5em; font-variant-numeric: tabular-nums; }
+.jump a:hover { text-decoration: underline; }
+.imgs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.imgs figure { margin: 0; }
+.imgs img { width: 100%; display: block; border-radius: 4px; background: #000; }
+.imgs figcaption { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.why { margin: 8px 0 0; padding-left: 18px; }
+.result-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+a.btn { display: inline-block; text-decoration: none; }
+.field { font: inherit; color: var(--ink); background: var(--card); border: 1px solid #c5ced3; border-radius: 6px;
+         padding: 8px 10px; width: 12em; }
+.field:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.inline { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.run { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin: 16px 0 0; }
+.run .head h3 { min-width: 0; overflow-wrap: anywhere; }
+.run-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.run-body img { width: 100%; max-height: 70vh; object-fit: contain; display: block; border-radius: 4px; background: #000; }
+.run .result-actions { margin: 12px 0 0; }
+.boards { width: 100%; border-collapse: collapse; }
+.boards td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.boards td:first-child { padding-left: 0; }
+.boards td:last-child { padding-right: 0; }
+.boards tr:last-child td { border-bottom: 0; }
+.boards .no { width: 3.5em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.boards .tag { width: 4.5em; white-space: nowrap; }
+.boards .why-cell { overflow-wrap: anywhere; }
+.boards .link { width: 2.5em; white-space: nowrap; text-align: right; }
+
+@media (max-width: 720px) {
+  .choice, .drops, .imgs, .map, .run-body { grid-template-columns: 1fr; }
+}
+@media print {
+  .step, .result-actions { display: none !important; }
+  body { background: #fff; }
+  .state { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>显示板比对</h1>
+
+  <section class="card step" id="step-video">
+    <h2>1. 选择视频</h2>
+    <div class="choice" role="radiogroup" aria-label="视频方式">
+      <button type="button" role="radio" aria-checked="true" data-mode="one"><b>一段视频</b><span>标准板和被测板在同一画面（推荐，光线一样，颜色比得准）</span></button>
+      <button type="button" role="radio" aria-checked="false" data-mode="two"><b>两段视频</b><span>标准板一段，被测板一段</span></button>
+    </div>
+    <div class="drops">
+      <label class="drop" data-role="ref"><input type="file" accept="video/*,.mp4,.mov,.webm,.m4v" class="vh">
+        <b data-title>选择视频</b><span data-name>点这里选择，或把视频拖进来</span></label>
+      <label class="drop" data-role="test" hidden><input type="file" accept="video/*,.mp4,.mov,.webm,.m4v" class="vh">
+        <b data-title>被测视频</b><span data-name>点这里选择，或把视频拖进来</span></label>
+    </div>
+    <p class="note">录像时手机尽量不动，避开灯光反光，画面调暗一点，白色段不要亮成一片白。</p>
+    <p class="error" id="video-error" role="alert" hidden></p>
+  </section>
+
+  <section class="card step" id="step-mark" hidden>
+    <h2>2. 标出显示屏</h2>
+    <p class="hint" id="hint"></p>
+    <div class="marks" id="marks"></div>
+    <div class="actions">
+      <button type="button" class="btn" id="undo">撤销一个点</button>
+      <button type="button" class="btn" id="clear">全部重标</button>
+    </div>
+    <div class="actions" id="save-box" hidden>
+      <label class="inline">模板名 <input type="text" class="field" id="template-name" value="默认" maxlength="40"></label>
+    </div>
+    <p class="note" id="save-note" aria-live="polite" hidden></p>
+  </section>
+
+  <section class="card" id="step-run" hidden>
+    <div class="actions" style="margin:0">
+      <button type="button" class="btn primary" id="start" disabled>开始比对</button>
+      <button type="button" class="btn" id="cancel" hidden>停止</button>
+    </div>
+    <div class="progress" id="progress" hidden><div></div></div>
+    <p class="muted" id="progress-text" aria-live="polite"></p>
+  </section>
+
+  <section id="results" hidden></section>
+</main>
+
+<script>
+'use strict';
+
+// ======================================================================= settings
+// Same numbers as the Python version (led_compare.py). They were tuned on real recordings.
+const SET = {
+  litThreshold: 240, minGap: 10, minSegmentArea: 30, minStateSeconds: 0.2,
+  deLimit: 6, dlLimit: 8, spotLimit: 15, maxSeconds: 30, maxFrontWidth: 520,
+};
+const LIT = 1, DARK = 0, HIDDEN = -1;   // HIDDEN: lamp glare covers a colour segment
+const VERDICT = { pass: '合格', warn: '需复核', fail: '不合格', outside: '录像未覆盖' };
+
+// ======================================================================= small math
+const I3 = () => new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+
+function mul3(a, b) {
+  const r = new Float64Array(9);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++)
+    r[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j];
+  return r;
+}
+
+function inv3(m) {
+  const [a, b, c, d, e, f, g, h, i] = m;
+  const A = e * i - f * h, B = f * g - d * i, C = d * h - e * g;
+  const det = a * A + b * B + c * C;
+  const r = new Float64Array([A, c * h - b * i, b * f - c * e, B, a * i - c * g, c * d - a * f, C, b * g - a * h, a * e - b * d]);
+  for (let k = 0; k < 9; k++) r[k] /= det;
+  return r;
+}
+
+function norm3(m) { const s = m[8]; return m.map((v) => v / s); }
+
+function apply(H, x, y) {
+  const d = H[6] * x + H[7] * y + H[8];
+  return [(H[0] * x + H[1] * y + H[2]) / d, (H[3] * x + H[4] * y + H[5]) / d];
+}
+
+// H for coordinates scaled by s: x' = s * x.
+function scaleH(H, s) {
+  return new Float64Array([H[0], H[1], H[2] * s, H[3], H[4], H[5] * s, H[6] / s, H[7] / s, H[8]]);
+}
+
+function solve(A, b, n) {
+  const M = Float64Array.from(A), x = Float64Array.from(b);
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(M[r * n + c]) > Math.abs(M[p * n + c])) p = r;
+    if (Math.abs(M[p * n + c]) < 1e-12) return null;
+    if (p !== c) {
+      for (let k = 0; k < n; k++) { const t = M[c * n + k]; M[c * n + k] = M[p * n + k]; M[p * n + k] = t; }
+      const t = x[c]; x[c] = x[p]; x[p] = t;
+    }
+    for (let r = c + 1; r < n; r++) {
+      const f = M[r * n + c] / M[c * n + c];
+      if (!f) continue;
+      for (let k = c; k < n; k++) M[r * n + k] -= f * M[c * n + k];
+      x[r] -= f * x[c];
+    }
+  }
+  for (let r = n - 1; r >= 0; r--) {
+    let s = x[r];
+    for (let k = r + 1; k < n; k++) s -= M[r * n + k] * x[k];
+    x[r] = s / M[r * n + r];
+  }
+  return x;
+}
+
+function perspective(src, dst) {
+  const A = new Float64Array(64), b = new Float64Array(8);
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [u, v] = dst[i];
+    A.set([x, y, 1, 0, 0, 0, -x * u, -y * u], (2 * i) * 8); b[2 * i] = u;
+    A.set([0, 0, 0, x, y, 1, -x * v, -y * v], (2 * i + 1) * 8); b[2 * i + 1] = v;
+  }
+  const h = solve(A, b, 8);
+  return h && new Float64Array([...h, 1]);
+}
+
+function inPoly(x, y, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function percentile(sorted, q) {
+  if (!sorted.length) return NaN;
+  const idx = (q / 100) * (sorted.length - 1), lo = Math.floor(idx), hi = Math.min(lo + 1, sorted.length - 1);
+  return sorted[lo] + (idx - lo) * (sorted[hi] - sorted[lo]);
+}
+
+const sortNum = (arr) => Float64Array.from(arr).sort();
+const nextFrame = () => new Promise((r) => setTimeout(r, 0));
+
+// Put four tapped points in the order top-left, top-right, bottom-right, bottom-left.
+function orderCorners(pts) {
+  const cx = pts.reduce((s, p) => s + p[0], 0) / 4, cy = pts.reduce((s, p) => s + p[1], 0) / 4;
+  const byAngle = [...pts].sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
+  let start = 0;
+  byAngle.forEach((p, i) => { if (p[0] + p[1] < byAngle[start][0] + byAngle[start][1]) start = i; });
+  return [0, 1, 2, 3].map((k) => byAngle[(start + k) % 4]);
+}
+
+// ======================================================================= video
+function loadVideo(src) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('video');
+    el.muted = true; el.playsInline = true; el.preload = 'auto';
+    el.onloadeddata = () => {
+      if (!el.videoWidth || !isFinite(el.duration)) reject(new Error('decode'));
+      else resolve({ el, width: el.videoWidth, height: el.videoHeight, duration: el.duration });
+    };
+    el.onerror = () => reject(new Error('decode'));
+    el.src = src;
+  });
+}
+
+function seek(el, t) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; el.removeEventListener('seeked', finish); resolve(); } };
+    el.addEventListener('seeked', finish);
+    setTimeout(finish, 3000);
+    el.currentTime = t;
+  });
+}
+
+function frameCount(v) {
+  const seconds = Math.min(v.duration, SET.maxSeconds);
+  v.fps = seconds <= 15 ? 30 : 15;
+  v.frames = Math.max(1, Math.floor(seconds * v.fps));
+  return v.frames;
+}
+
+const grabCanvas = document.createElement('canvas');
+const grabCtx = grabCanvas.getContext('2d', { willReadFrequently: true });
+
+async function grab(v, k) {
+  await seek(v.el, (k + 0.5) / v.fps);
+  grabCanvas.width = v.width; grabCanvas.height = v.height;
+  grabCtx.drawImage(v.el, 0, 0, v.width, v.height);
+  return grabCtx.getImageData(0, 0, v.width, v.height).data;
+}
+
+// ======================================================================= image alignment
+function blur121(src, w, h) {
+  const t = new Float32Array(w * h), o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, l = x > 0 ? i - 1 : i, r = x < w - 1 ? i + 1 : i;
+    t[i] = 0.25 * src[l] + 0.5 * src[i] + 0.25 * src[r];
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, u = y > 0 ? i - w : i, d = y < h - 1 ? i + w : i;
+    o[i] = 0.25 * t[u] + 0.5 * t[i] + 0.25 * t[d];
+  }
+  return o;
+}
+
+function withGradients(I, w, h) {
+  const Gx = new Float32Array(w * h), Gy = new Float32Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    Gx[i] = 0.5 * (I[i + 1] - I[i - 1]);
+    Gy[i] = 0.5 * (I[i + w] - I[i - w]);
+  }
+  return { w, h, I, Gx, Gy };
+}
+
+// Enhanced correlation alignment (as in OpenCV findTransformECC) with a full homography.
+// H maps template coordinates to image coordinates. The score rho ignores overall brightness changes.
+function ecc(lv, tpl, H0, maxIter) {
+  const H = Float64Array.from(H0), { pts, vals } = tpl, n = vals.length;
+  const W = lv.w, Hh = lv.h, I = lv.I, GX = lv.Gx, GY = lv.Gy;
+  const J = new Float64Array(8), HS = new Float64Array(64);
+  const SJ = new Float64Array(8), SJi = new Float64Array(8), SJt = new Float64Array(8);
+  const corners = tpl.corners;
+  let rho = -1;
+  for (let it = 0; it < maxIter; it++) {
+    HS.fill(0); SJ.fill(0); SJi.fill(0); SJt.fill(0);
+    let si = 0, st = 0, sii = 0, stt = 0, sti = 0, cnt = 0;
+    for (let k = 0; k < n; k++) {
+      const x = pts[2 * k], y = pts[2 * k + 1];
+      const den = H[6] * x + H[7] * y + H[8];
+      const u = (H[0] * x + H[1] * y + H[2]) / den, v = (H[3] * x + H[4] * y + H[5]) / den;
+      if (!(u >= 1 && v >= 1 && u < W - 2 && v < Hh - 2)) continue;
+      const x0 = u | 0, y0 = v | 0, fx = u - x0, fy = v - y0, i0 = y0 * W + x0;
+      const w00 = (1 - fx) * (1 - fy), w01 = fx * (1 - fy), w10 = (1 - fx) * fy, w11 = fx * fy;
+      const iv = I[i0] * w00 + I[i0 + 1] * w01 + I[i0 + W] * w10 + I[i0 + W + 1] * w11;
+      const gx = GX[i0] * w00 + GX[i0 + 1] * w01 + GX[i0 + W] * w10 + GX[i0 + W + 1] * w11;
+      const gy = GY[i0] * w00 + GY[i0 + 1] * w01 + GY[i0 + W] * w10 + GY[i0 + W + 1] * w11;
+      const inv = 1 / den, q = -(gx * u + gy * v) * inv;
+      J[0] = gx * x * inv; J[1] = gx * y * inv; J[2] = gx * inv;
+      J[3] = gy * x * inv; J[4] = gy * y * inv; J[5] = gy * inv;
+      J[6] = q * x; J[7] = q * y;
+      const t = vals[k];
+      for (let a = 0; a < 8; a++) {
+        const ja = J[a];
+        SJ[a] += ja; SJi[a] += ja * iv; SJt[a] += ja * t;
+        for (let b = a; b < 8; b++) HS[a * 8 + b] += ja * J[b];
+      }
+      si += iv; st += t; sii += iv * iv; stt += t * t; sti += iv * t; cnt++;
+    }
+    if (cnt < 40) return { H, rho: -1 };
+    for (let a = 0; a < 8; a++) for (let b = 0; b < a; b++) HS[a * 8 + b] = HS[b * 8 + a];
+    const mi = si / cnt, mt = st / cnt;
+    const Gi = new Float64Array(8), Gt = new Float64Array(8);
+    for (let a = 0; a < 8; a++) { Gi[a] = SJi[a] - mi * SJ[a]; Gt[a] = SJt[a] - mt * SJ[a]; }
+    const imgN2 = sii - cnt * mi * mi, tmpN2 = stt - cnt * mt * mt, corr = sti - cnt * mi * mt;
+    rho = corr / Math.sqrt(Math.max(imgN2 * tmpN2, 1e-12));
+    const a = solve(HS, Gi, 8);
+    if (!a) return { H, rho: -1 };
+    let gia = 0, gta = 0;
+    for (let k = 0; k < 8; k++) { gia += Gi[k] * a[k]; gta += Gt[k] * a[k]; }
+    const lambdaD = corr - gta;
+    if (lambdaD <= 0) return { H, rho: -1 };
+    const lambda = (imgN2 - gia) / lambdaD;
+    const err = new Float64Array(8);
+    for (let k = 0; k < 8; k++) err[k] = lambda * Gt[k] - Gi[k];
+    const dp = solve(HS, err, 8);
+    if (!dp) return { H, rho: -1 };
+    const before = corners.map(([x, y]) => apply(H, x, y));
+    for (let k = 0; k < 8; k++) H[k] += dp[k];
+    let shift = 0;
+    corners.forEach(([x, y], i) => {
+      const [u, v] = apply(H, x, y);
+      shift = Math.max(shift, Math.hypot(u - before[i][0], v - before[i][1]));
+    });
+    if (shift < 0.02) break;
+  }
+  return { H, rho };
+}
+
+// ======================================================================= one board
+// Front view of the display. A margin around the tapped corners keeps an icon at the edge whole
+// when a tap lands a few pixels inside the real corner.
+function frontLayout(quad) {
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  let w = Math.round((d(quad[1], quad[0]) + d(quad[2], quad[3])) / 2);
+  let h = Math.round((d(quad[3], quad[0]) + d(quad[2], quad[1])) / 2);
+  if (w > SET.maxFrontWidth) { h = Math.round(h * SET.maxFrontWidth / w); w = SET.maxFrontWidth; }
+  const pad = Math.round(0.03 * Math.max(w, h));
+  return { w, h, pad, W: w + 2 * pad, H: h + 2 * pad };
+}
+
+function luma(rgba, W, H) {
+  const g = new Float32Array(W * H);
+  for (let i = 0, p = 0; i < W * H; i++, p += 4) g[i] = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
+  return blur121(g, W, H);
+}
+
+function sample(g, W, H, x, y) {
+  if (!(x >= 0 && y >= 0 && x < W - 1 && y < H - 1)) return NaN;
+  const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * W + x0;
+  const top = g[i] + (g[i + 1] - g[i]) * fx, bot = g[i + W] + (g[i + W + 1] - g[i + W]) * fx;
+  return top + (bot - top) * fy;
+}
+
+// Corners with strong texture in two directions (smallest eigenvalue of the local gradient matrix).
+function cornerPoints(g, W, H, poly, count, spacing) {
+  const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
+  const x0 = Math.max(8, Math.floor(Math.min(...xs))), x1 = Math.min(W - 9, Math.ceil(Math.max(...xs)));
+  const y0 = Math.max(8, Math.floor(Math.min(...ys))), y1 = Math.min(H - 9, Math.ceil(Math.max(...ys)));
+  const found = [];
+  for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) {
+    if (!inPoly(x, y, poly)) continue;
+    let a = 0, b = 0, c = 0;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const i = (y + dy) * W + x + dx, gx = g[i + 1] - g[i - 1], gy = g[i + W] - g[i - W];
+      a += gx * gx; b += gx * gy; c += gy * gy;
+    }
+    const score = (a + c) / 2 - Math.sqrt(((a - c) / 2) ** 2 + b * b);
+    if (score > 200) found.push([score, x, y]);
+  }
+  found.sort((p, q) => q[0] - p[0]);
+  const kept = [];
+  for (const [, x, y] of found) {
+    if (kept.every(([kx, ky]) => Math.abs(kx - x) >= spacing || Math.abs(ky - y) >= spacing)) kept.push([x, y]);
+    if (kept.length >= count) break;
+  }
+  return kept;
+}
+
+// A hand-held camera moves the board up to about 12 pixels between two frames.
+const PATCH = 5, SEARCH = 14, WIDE_SEARCH = 30;
+
+// Zero-mean 11x11 patch around a point, or null where it is flat.
+function patchAt(g, W, H, x, y) {
+  const n = (2 * PATCH + 1) ** 2, t = new Float32Array(n);
+  let k = 0, sum = 0;
+  for (let dy = -PATCH; dy <= PATCH; dy++) for (let dx = -PATCH; dx <= PATCH; dx++) { t[k] = g[(y + dy) * W + x + dx]; sum += t[k++]; }
+  let ss = 0;
+  for (let i = 0; i < n; i++) { t[i] -= sum / n; ss += t[i] * t[i]; }
+  return ss > n * 4 ? { t, norm: Math.sqrt(ss) } : null;
+}
+
+// Find one anchor patch in a frame. H predicts where it is; the search looks a few pixels around that,
+// in anchor coordinates, so a small turn or zoom of the camera does not change the patch.
+function matchPatch(g, W, H, Hp, x, y, tpl, search) {
+  const R = PATCH + search, side = 2 * R + 1, grid = new Float32Array(side * side);
+  for (let j = 0; j < side; j++) for (let i = 0; i < side; i++) {
+    const [u, v] = apply(Hp, x + i - R, y + j - R), s = sample(g, W, H, u, v);
+    if (Number.isNaN(s)) return null;
+    grid[j * side + i] = s;
+  }
+  const side2 = 2 * search + 1, score = new Float32Array(side2 * side2), n = (2 * PATCH + 1) ** 2;
+  let best = -2, bi = 0, bj = 0;
+  for (let sj = 0; sj < side2; sj++) for (let si = 0; si < side2; si++) {
+    let st = 0, s1 = 0, s2 = 0, k = 0;
+    for (let dy = 0; dy <= 2 * PATCH; dy++) {
+      const row = (sj + dy) * side + si;
+      for (let dx = 0; dx <= 2 * PATCH; dx++) { const v = grid[row + dx]; st += v * tpl.t[k++]; s1 += v; s2 += v * v; }
+    }
+    const varG = s2 - (s1 * s1) / n, ncc = varG > 1e-6 ? st / Math.sqrt(varG) / tpl.norm : -1;
+    score[sj * side2 + si] = ncc;
+    if (ncc > best) { best = ncc; bi = si; bj = sj; }
+  }
+  const refine = (a, c, b) => { const d = a - 2 * c + b; return d < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (a - b) / d)) : 0; };
+  const at = (i, j) => score[j * side2 + i];
+  const ox = bi > 0 && bi < side2 - 1 ? refine(at(bi - 1, bj), best, at(bi + 1, bj)) : 0;
+  const oy = bj > 0 && bj < side2 - 1 ? refine(at(bi, bj - 1), best, at(bi, bj + 1)) : 0;
+  return { score: best, point: apply(Hp, x + bi - search + ox, y + bj - search + oy) };
+}
+
+// Least-squares homography from point pairs, with the points scaled near 1 for a stable solve.
+function fitHomography(src, dst) {
+  const norm = (pts) => {
+    const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cy = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+    const d = pts.reduce((s, p) => s + Math.hypot(p[0] - cx, p[1] - cy), 0) / pts.length || 1, k = Math.SQRT2 / d;
+    return new Float64Array([k, 0, -k * cx, 0, k, -k * cy, 0, 0, 1]);
+  };
+  const T1 = norm(src), T2 = norm(dst), A = new Float64Array(64), b = new Float64Array(8);
+  for (let n = 0; n < src.length; n++) {
+    const [x, y] = apply(T1, ...src[n]), [u, v] = apply(T2, ...dst[n]);
+    const rows = [[x, y, 1, 0, 0, 0, -x * u, -y * u, u], [0, 0, 0, x, y, 1, -x * v, -y * v, v]];
+    for (const r of rows) for (let i = 0; i < 8; i++) { b[i] += r[i] * r[8]; for (let j = 0; j < 8; j++) A[i * 8 + j] += r[i] * r[j]; }
+  }
+  const h = solve(A, b, 8);
+  return h ? norm3(mul3(inv3(T2), mul3(new Float64Array([...h, 1]), T1))) : null;
+}
+
+// The homography most point pairs agree with. Pairs on a changing display segment or on lamp glare disagree.
+function ransac(src, dst, threshold) {
+  let seed = 12345, best = [];
+  const rand = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed % n; };
+  for (let it = 0; it < 300; it++) {
+    const pick = new Set();
+    while (pick.size < 4) pick.add(rand(src.length));
+    const idx = [...pick], H = perspective(idx.map((i) => src[i]), idx.map((i) => dst[i]));
+    if (!H || !H.every(Number.isFinite)) continue;
+    const inliers = [];
+    for (let i = 0; i < src.length; i++) {
+      const [u, v] = apply(H, ...src[i]);
+      if (Math.hypot(u - dst[i][0], v - dst[i][1]) < threshold) inliers.push(i);
+    }
+    if (inliers.length > best.length) best = inliers;
+  }
+  if (best.length < 15) return null;
+  const H = fitHomography(best.map((i) => src[i]), best.map((i) => dst[i]));
+  return H && { H, inliers: best.length };
+}
+
+// The display quad on its anchor frame, and patches of the board around and on it to follow it.
+function makeBoard(quad, layout, anchor, W, H) {
+  const { w, h, pad } = layout;
+  const toFront = perspective(quad, [[pad, pad], [pad + w, pad], [pad + w, pad + h], [pad, pad + h]]);
+  const fromFront = inv3(toFront);
+  const region = [[-0.10, -0.12], [1.35, -0.12], [1.35, 1.12], [-0.10, 1.12]].map(([x, y]) => apply(fromFront, pad + x * w, pad + y * h));
+  const features = cornerPoints(anchor, W, H, region, 220, 10)
+    .map(([x, y]) => ({ x, y, tpl: patchAt(anchor, W, H, x, y) })).filter((f) => f.tpl);
+  return { quad, size: [layout.W, layout.H], toFront, fromFront, features };
+}
+
+function locate(g, W, H, features, Hstart, search) {
+  const src = [], dst = [];
+  for (const f of features) {
+    const m = matchPatch(g, W, H, Hstart, f.x, f.y, f.tpl, search);
+    if (m && m.score >= 0.8) { src.push([f.x, f.y]); dst.push(m.point); }
+  }
+  const r = src.length >= 15 && ransac(src, dst, 2.5);
+  return r ? r.H : null;
+}
+
+// Where the board is in a frame, from the anchor patches: a wide search, then a narrow one to settle.
+// After a lost frame, look further with the strongest patches only, to keep the time short.
+function track(g, W, H, board, Hprev) {
+  const near = locate(g, W, H, board.features, Hprev, SEARCH)
+    || locate(g, W, H, board.features.slice(0, 60), Hprev, WIDE_SEARCH);
+  return near && locate(g, W, H, board.features, near, 2);
+}
+
+function warpFront(rgba, W, H, Hb, board) {
+  const [w, h] = board.size, P = mul3(Hb, board.fromFront), out = new Uint8Array(w * h * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const [u, v] = apply(P, x, y);
+    const o = (y * w + x) * 3;
+    if (!(u >= 0 && v >= 0 && u < W - 1 && v < H - 1)) continue;
+    const x0 = u | 0, y0 = v | 0, fx = u - x0, fy = v - y0, i = (y0 * W + x0) * 4, j = i + W * 4;
+    for (let c = 0; c < 3; c++) {
+      const top = rgba[i + c] + (rgba[i + 4 + c] - rgba[i + c]) * fx;
+      const bot = rgba[j + c] + (rgba[j + 4 + c] - rgba[j + c]) * fx;
+      out[o + c] = top + (bot - top) * fy + 0.5;
+    }
+  }
+  return out;
+}
+
+// Read every frame once and return a front view of each board per frame (null where the board was lost).
+// Work outward from the anchor frame, so each frame starts from where the board was a frame before.
+async function rectify(v, quads, anchor, layout, progress) {
+  const W = v.width, H = v.height, anchorRgba = await grab(v, anchor);
+  const boards = quads.map((q) => makeBoard(q, layout, luma(anchorRgba, W, H), W, H));
+  const views = boards.map(() => new Array(v.frames).fill(null));
+  const order = [];
+  for (let k = anchor; k < v.frames; k++) order.push(k);
+  for (let k = anchor - 1; k >= 0; k--) order.push(k);
+  let prev = boards.map(() => I3());
+  for (let n = 0; n < order.length; n++) {
+    const k = order[n];
+    if (k === anchor - 1) prev = boards.map(() => I3());
+    const rgba = k === anchor ? anchorRgba : await grab(v, k), g = luma(rgba, W, H);
+    boards.forEach((b, i) => {
+      const Hk = k === anchor ? I3() : track(g, W, H, b, prev[i]);
+      if (!Hk) return;
+      prev[i] = Hk;
+      views[i][k] = warpFront(rgba, W, H, Hk, b);
+    });
+    progress(n + 1, order.length);
+    if (state.cancel) throw new Error('cancel');
+    await nextFrame();
+  }
+  return views;
+}
+
+// Small correction from the test front view to the standard front view, from the unlit segment layout.
+function fineAlign(refDark, testDark, w, h) {
+  const toPyr = (d) => {
+    const f = Float32Array.from(d);
+    const lv0 = withGradients(blur121(f, w, h), w, h);
+    const nw = w >> 1, nh = h >> 1, g = new Float32Array(nw * nh);
+    for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+      const i = 2 * y * w + 2 * x;
+      g[y * nw + x] = 0.25 * (lv0.I[i] + lv0.I[i + 1] + lv0.I[i + w] + lv0.I[i + w + 1]);
+    }
+    return [lv0, withGradients(g, nw, nh)];
+  };
+  const rp = toPyr(refDark), tp = toPyr(testDark);
+  const levels = rp.map((lv) => {
+    const pts = [], vals = [], m = 4;
+    for (let y = m; y < lv.h - m; y++) for (let x = m; x < lv.w - m; x++) { pts.push(x, y); vals.push(lv.I[y * lv.w + x]); }
+    return { pts: Float32Array.from(pts), vals: Float32Array.from(vals),
+             corners: [[m, m], [lv.w - m, m], [lv.w - m, lv.h - m], [m, lv.h - m]] };
+  });
+  let H = I3(), ok = true;
+  for (let l = 1; l >= 0; l--) {
+    const s = 1 / (1 << l), r = ecc(tp[l], levels[l], scaleH(H, s), 40);
+    if (r.rho < 0.3) { ok = false; break; }
+    H = scaleH(r.H, 1 / s);
+  }
+  return ok ? norm3(H) : I3();
+}
+
+function warpView(view, w, h, H) {
+  const out = new Uint8Array(w * h * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const [u, v] = apply(H, x, y);
+    if (!(u >= 0 && v >= 0 && u < w - 1 && v < h - 1)) continue;
+    const x0 = u | 0, y0 = v | 0, fx = u - x0, fy = v - y0, i = (y0 * w + x0) * 3, j = i + w * 3, o = (y * w + x) * 3;
+    for (let c = 0; c < 3; c++) {
+      const top = view[i + c] + (view[i + 3 + c] - view[i + c]) * fx;
+      const bot = view[j + c] + (view[j + 3 + c] - view[j + c]) * fx;
+      out[o + c] = top + (bot - top) * fy + 0.5;
+    }
+  }
+  return out;
+}
+
+// ======================================================================= morphology and regions
+function ellipseRows(k) {
+  const r = k >> 1, c = k >> 1, inv = r ? 1 / (r * r) : 0, rows = [];
+  for (let i = 0; i < k; i++) {
+    const dy = i - r;
+    if (Math.abs(dy) <= r) rows.push([dy, Math.round(c * Math.sqrt((r * r - dy * dy) * inv))]);
+  }
+  return rows;
+}
+
+// Grey or binary erode (min) / dilate (max) with an elliptic kernel. Pixels outside the image are ignored.
+function morph(src, w, h, k, isMax) {
+  const rows = ellipseRows(k), runs = new Map();
+  for (const [, dx] of rows) {
+    if (runs.has(dx)) continue;
+    const run = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let m = isMax ? 0 : 255;
+      const a = Math.max(0, x - dx), b = Math.min(w - 1, x + dx), base = y * w;
+      for (let xx = a; xx <= b; xx++) { const v = src[base + xx]; if (isMax ? v > m : v < m) m = v; }
+      run[base + x] = m;
+    }
+    runs.set(dx, run);
+  }
+  const out = new Uint8Array(w * h).fill(isMax ? 0 : 255);
+  for (const [dy, dx] of rows) {
+    const run = runs.get(dx);
+    for (let y = Math.max(0, -dy); y < Math.min(h, h - dy); y++) {
+      const o = y * w, s = (y + dy) * w;
+      for (let x = 0; x < w; x++) { const v = run[s + x]; if (isMax ? v > out[o + x] : v < out[o + x]) out[o + x] = v; }
+    }
+  }
+  return out;
+}
+
+const erode = (m, w, h, k) => morph(m, w, h, k, false);
+const dilate = (m, w, h, k) => morph(m, w, h, k, true);
+const opening = (m, w, h, k) => dilate(erode(m, w, h, k), w, h, k);
+const closing = (m, w, h, k) => erode(dilate(m, w, h, k), w, h, k);
+
+// Shapes of a mask, 4-connected. Each is a list of pixel indexes.
+function regions(mask, w, h) {
+  const labels = new Int32Array(w * h), out = [];
+  for (let start = 0; start < w * h; start++) {
+    if (!mask[start] || labels[start]) continue;
+    const idx = [], stack = [start];
+    labels[start] = out.length + 1;
+    while (stack.length) {
+      const p = stack.pop(), x = p % w;
+      idx.push(p);
+      for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) {
+        if (q >= 0 && q < w * h && mask[q] && !labels[q]) { labels[q] = out.length + 1; stack.push(q); }
+      }
+    }
+    out.push(idx);
+  }
+  return out;
+}
+
+function makeSegment(idx, w) {
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1, sx = 0, sy = 0;
+  for (const p of idx) {
+    const x = p % w, y = (p - x) / w;
+    sx += x; sy += y;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return { idx: Int32Array.from(idx), x0, y0, x1, y1, cx: sx / idx.length, cy: sy / idx.length };
+}
+
+// Mask of a segment inside its box plus a margin, for local morphology.
+function localMask(seg, w, h, margin) {
+  const bx0 = Math.max(0, seg.x0 - margin), by0 = Math.max(0, seg.y0 - margin);
+  const bx1 = Math.min(w - 1, seg.x1 + margin), by1 = Math.min(h - 1, seg.y1 + margin);
+  const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1, m = new Uint8Array(bw * bh);
+  for (const p of seg.idx) { const x = p % w, y = (p - x) / w; m[(y - by0) * bw + (x - bx0)] = 1; }
+  return { m, bx0, by0, bw, bh };
+}
+
+function fromLocal(local, w) {
+  const out = [];
+  for (let y = 0; y < local.bh; y++) for (let x = 0; x < local.bw; x++)
+    if (local.m[y * local.bw + x]) out.push((y + local.by0) * w + (x + local.bx0));
+  return out;
+}
+
+// Convex outline of a shape: a closed icon outline and an outline with a small break give the same area.
+function hull(seg, w) {
+  const pts = Array.from(seg.idx, (p) => [p % w, Math.floor(p / w)]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list) => {
+    const out = [];
+    for (const p of list) {
+      while (out.length >= 2 && cross(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop();
+      out.push(p);
+    }
+    out.pop();
+    return out;
+  };
+  return [...half(pts), ...half([...pts].reverse())];
+}
+
+// How far a point lies outside a convex outline in counter-clockwise order: 0 when inside.
+function outside(poly, x, y) {
+  if (poly.length < 3) return Infinity;
+  let far = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [ax, ay] = poly[i], [bx, by] = poly[(i + 1) % poly.length];
+    far = Math.max(far, -((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / Math.hypot(bx - ax, by - ay));
+  }
+  return far;
+}
+
+// ======================================================================= segments
+function maxChannel(view, n) {
+  const v = new Uint8Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 3) { const r = view[p], g = view[p + 1], b = view[p + 2]; v[i] = r > g ? (r > b ? r : b) : (g > b ? g : b); }
+  return v;
+}
+
+// The darkest look of each pixel over the video (10th percentile of the brightest channel).
+function darkestImage(views, w, h) {
+  const n = w * h, valid = views.filter(Boolean), F = valid.length, hist = new Uint16Array(n * 256);
+  for (const view of valid) {
+    const v = maxChannel(view, n);
+    for (let i = 0; i < n; i++) hist[i * 256 + v[i]]++;
+  }
+  const idx = 0.1 * (F - 1), r0 = Math.floor(idx), frac = idx - r0, out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    let cum = 0, v0 = -1, v1 = -1;
+    const base = i * 256;
+    for (let v = 0; v < 256; v++) {
+      cum += hist[base + v];
+      if (v0 < 0 && cum > r0) v0 = v;
+      if (cum > r0 + 1 || (cum > r0 && r0 + 1 >= F)) { v1 = v; break; }
+    }
+    if (v1 < 0) v1 = v0;
+    out[i] = Math.floor(v0 + frac * (v1 - v0));
+  }
+  return out;
+}
+
+// Unlit segments still show as grey shapes on the black panel. Gaps between segments are thin dark lines.
+function findSegments(views, w, h, layout) {
+  const darkest = darkestImage(views, w, h), n = w * h;
+  const opened = opening(darkest, w, h, 41), closed = closing(darkest, w, h, 7);
+  let mask = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const raised = Math.max(0, darkest[i] - opened[i]), gaps = Math.max(0, closed[i] - darkest[i]);
+    mask[i] = raised > 30 && gaps < 20 ? 1 : 0;
+  }
+  mask = opening(mask, w, h, 3);
+  // Keep shapes on the display: not cut by the picture edge, and centred a little inside the tapped
+  // corners. A part on the board just outside the glass can reach over a corner tapped a bit too wide.
+  const inset = layout.pad + Math.round(0.02 * Math.max(layout.w, layout.h)), parts = [];
+  for (const idx of regions(mask, w, h)) {
+    if (idx.length < SET.minSegmentArea) continue;
+    const s = makeSegment(idx, w);
+    const edge = s.x0 === 0 || s.y0 === 0 || s.x1 >= w - 1 || s.y1 >= h - 1;
+    const inside = s.cx >= inset && s.cx < w - inset && s.cy >= inset && s.cy < h - inset;
+    if (!edge && inside) parts.push(s);
+  }
+  // Letters inside an icon (STOP, the phone) and pieces of the ring around it light with the icon:
+  // keep them as one segment. A ring piece is small and lies along the edge of the icon.
+  const outlines = parts.map((p) => hull(p, w));
+  const owner = parts.map((_, i) => i);
+  parts.forEach((part, i) => {
+    for (let j = 0; j < parts.length; j++) {
+      const size = parts[j].idx.length;
+      if (i === j || part.idx.length >= size) continue;
+      const reach = part.idx.length <= 0.2 * size ? 8 : 0.5;
+      let near = 0;
+      for (const p of part.idx) if (outside(outlines[j], p % w, Math.floor(p / w)) <= reach) near++;
+      if (near >= 0.9 * part.idx.length) { owner[i] = j; break; }
+    }
+  });
+  const groups = new Map();
+  parts.forEach((part, i) => {
+    let root = i;
+    while (owner[root] !== root) root = owner[root];
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(...part.idx);
+  });
+  return { parts: joinThin([...groups.values()].map((idx) => makeSegment(idx, w)), w, h, layout), darkest };
+}
+
+// A shape a few pixels thick, such as a piece of an icon outline, is too thin to measure well.
+// Add it to the largest shape next to it. A long thin line is the edge of the display glass: drop it.
+function joinThin(segs, w, h, layout) {
+  const thin = segs.map((seg) => {
+    const L = localMask(seg, w, h, 3);
+    return erode(L.m, L.bw, L.bh, 5).reduce((a, b) => a + b, 0) < 10;
+  });
+  const owner = segs.map((_, i) => i);
+  segs.forEach((seg, i) => {
+    if (!thin[i]) return;
+    if (seg.x1 - seg.x0 > 0.4 * layout.w || seg.y1 - seg.y0 > 0.4 * layout.h) { owner[i] = -1; return; }
+    const L = localMask(seg, w, h, 5), near = new Set(fromLocal({ ...L, m: dilate(L.m, L.bw, L.bh, 9) }, w));
+    let best = -1;
+    segs.forEach((other, j) => {
+      if (thin[j] || (best >= 0 && other.idx.length <= segs[best].idx.length)) return;
+      for (const p of other.idx) if (near.has(p)) { best = j; break; }
+    });
+    if (best >= 0) owner[i] = best;
+  });
+  const groups = new Map();
+  segs.forEach((seg, i) => {
+    if (owner[i] < 0) return;
+    if (!groups.has(owner[i])) groups.set(owner[i], []);
+    groups.get(owner[i]).push(...seg.idx);
+  });
+  return [...groups.values()].map((idx) => makeSegment(idx, w));
+}
+
+// Columns left to right, then top to bottom.
+function readingOrder(segs, pad) {
+  const column = (s) => Math.round((s.cx - pad) / 60);
+  return [...segs].sort((a, b) => (column(a) - column(b)) || (a.cy - b.cy));
+}
+
+// Join a small piece to the segment next to it when both always light together, such as letters in an icon.
+function mergeTogether(segs, bits, valid, w, h, pad) {
+  const frames = bits.filter((_, t) => valid[t]);
+  const toggles = segs.map((_, s) => {
+    const lit = frames.filter((b) => b[s] === LIT).length / Math.max(frames.length, 1);
+    return lit > 0.02 && lit < 0.98;
+  });
+  const grown = segs.map((seg) => {
+    const L = localMask(seg, w, h, 5), d = dilate(L.m, L.bw, L.bh, 9);
+    return new Set(fromLocal({ ...L, m: d }, w));
+  });
+  const parent = segs.map((_, i) => i);
+  const root = (i) => { while (parent[i] !== i) i = parent[i]; return i; };
+  for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
+    const a = segs[i].idx.length, b = segs[j].idx.length;
+    if (Math.min(a, b) > 0.2 * Math.max(a, b) || !toggles[i] || !toggles[j]) continue;
+    let touch = false;
+    for (const p of segs[j].idx) if (grown[i].has(p)) { touch = true; break; }
+    if (touch && agreement(frames.map((f) => f[i]), frames.map((f) => f[j])) >= 0.98) parent[root(j)] = root(i);
+  }
+  const groups = new Map();
+  segs.forEach((seg, i) => {
+    const r = root(i);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r).push(...seg.idx);
+  });
+  return readingOrder([...groups.values()].map((idx) => makeSegment(idx, w)), pad);
+}
+
+// Segment pixels away from the edges, where a small alignment error does not matter.
+function coreOf(seg, w, h) {
+  const L = localMask(seg, w, h, 2), idx = fromLocal({ ...L, m: erode(L.m, L.bw, L.bh, 3) }, w);
+  return idx.length >= 10 ? Int32Array.from(idx) : seg.idx;
+}
+
+const cores = (segs, w, h) => segs.map((seg) => coreOf(seg, w, h));
+
+// ======================================================================= lit or dark
+function histMedian(hist, n) {
+  const at = (rank) => { let c = 0; for (let v = 0; v < 256; v++) { c += hist[v]; if (c > rank) return v; } return 255; };
+  return n % 2 ? at((n - 1) / 2) : (at(n / 2 - 1) + at(n / 2)) / 2;
+}
+
+// Median brightness (brightest channel) and median saturation of each segment in each frame.
+function measure(views, coreList) {
+  const value = views.map(() => new Float64Array(coreList.length).fill(NaN));
+  const sat = views.map(() => new Float64Array(coreList.length).fill(NaN));
+  const hv = new Uint32Array(256), hs = new Uint32Array(256);
+  views.forEach((view, t) => {
+    if (!view) return;
+    coreList.forEach((core, s) => {
+      hv.fill(0); hs.fill(0);
+      for (const p of core) {
+        const r = view[3 * p], g = view[3 * p + 1], b = view[3 * p + 2];
+        const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        hv[mx]++; hs[mx ? Math.round(255 * (mx - mn) / mx) : 0]++;
+      }
+      value[t][s] = histMedian(hv, core.length);
+      sat[t][s] = histMedian(hs, core.length);
+    });
+  });
+  return { value, sat };
+}
+
+// Per segment, cut between the dark and the lit values at the widest empty gap.
+// A segment that never changes has no gap and keeps the fallback cut, so a dead segment stays dark.
+function brightnessCuts(value, fallback) {
+  return fallback.map((fb, s) => {
+    const v = sortNum(value.map((row) => row[s]).filter((x) => !Number.isNaN(x)));
+    let best = -1, cut = fb, bestGap = -1;
+    for (let i = 0; i + 1 < v.length; i++) {
+      const mid = (v[i] + v[i + 1]) / 2, gap = mid >= 180 && mid <= 250 ? v[i + 1] - v[i] : -1;
+      if (gap > bestGap) { bestGap = gap; best = mid; }
+    }
+    if (bestGap >= SET.minGap) cut = best;
+    return cut;
+  });
+}
+
+// A segment that lights in colour must also be saturated: lamp glare on it is white.
+function colourCuts(value, sat, cuts) {
+  return cuts.map((cut, s) => {
+    const bright = [];
+    value.forEach((row, t) => { if (row[s] >= cut) bright.push(sat[t][s]); });
+    if (bright.length < 3) return 0;
+    const p75 = percentile(sortNum(bright), 75);
+    return p75 >= 80 ? 0.3 * p75 : 0;
+  });
+}
+
+function litBits(value, sat, cuts, colour) {
+  const bits = value.map((row, t) => Int8Array.from(row, (v, s) => {
+    const bright = v >= cuts[s];
+    if (bright && colour[s] > 0 && sat[t][s] < colour[s]) return HIDDEN;
+    return bright && sat[t][s] >= colour[s] ? LIT : DARK;
+  }));
+  const valid = value.map((row) => !Number.isNaN(row[0]));
+  const smooth = bits.map((b) => Int8Array.from(b));
+  for (let t = 1; t < bits.length - 1; t++) {
+    if (!(valid[t - 1] && valid[t + 1])) continue;
+    for (let s = 0; s < cuts.length; s++) {
+      const around = bits[t - 1][s];
+      if (around === bits[t + 1][s] && around !== HIDDEN && bits[t][s] !== HIDDEN) smooth[t][s] = around;
+    }
+  }
+  return { bits: smooth, valid };
+}
+
+function agreement(a, b) {
+  let same = 0, known = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== HIDDEN && b[i] !== HIDDEN) { known++; if (a[i] === b[i]) same++; }
+  return known ? same / known : 1;
+}
+
+function samePattern(a, b) {
+  for (let i = 0; i < a.length; i++) if (a[i] !== HIDDEN && b[i] !== HIDDEN && a[i] !== b[i]) return false;
+  return true;
+}
+
+function readBits(views, coreList, fallback, colour) {
+  const { value, sat } = measure(views, coreList);
+  const cuts = brightnessCuts(value, fallback);
+  const col = colour || colourCuts(value, sat, cuts);
+  return { ...litBits(value, sat, cuts, col), cuts, colour: col };
+}
+
+// ======================================================================= states
+function splitStates(views, bits, valid, fps, w, h) {
+  const k = bits.length ? bits[0].length : 0;
+  const newGroup = () => ({ frames: [], lit: new Int32Array(k), dark: new Int32Array(k), bits: new Int8Array(k).fill(HIDDEN) });
+  const add = (g, t) => {
+    g.frames.push(t);
+    for (let s = 0; s < k; s++) {
+      if (bits[t][s] === LIT) g.lit[s]++; else if (bits[t][s] === DARK) g.dark[s]++;
+      g.bits[s] = g.lit[s] + g.dark[s] === 0 ? HIDDEN : g.lit[s] > g.dark[s] ? LIT : DARK;
+    }
+  };
+  let groups = [], current = null;
+  for (let t = 0; t < views.length; t++) {
+    if (!valid[t] || !views[t]) { current = null; continue; }
+    if (!current || !samePattern(bits[t], current.bits)) { current = newGroup(); groups.push(current); }
+    add(current, t);
+  }
+  // A state lasts at least 0.1 s. Shorter groups are the moments between two states.
+  const minFrames = Math.max(2, Math.round(fps / 10));
+  groups = groups.filter((g) => g.frames.length >= minFrames);
+  const merged = [];
+  for (const g of groups) {
+    const prev = merged[merged.length - 1];
+    if (prev && samePattern(g.bits, prev.bits) && g.frames[0] - prev.frames[prev.frames.length - 1] <= minFrames) {
+      g.frames.forEach((t) => add(prev, t));
+    } else merged.push(g);
+  }
+  return merged.map((g) => {
+    let frames = g.frames.length >= 5 ? g.frames.slice(1, -1) : g.frames;
+    const clear = frames.filter((t) => !bits[t].includes(HIDDEN));
+    if (clear.length >= 3) frames = clear;
+    const mid = frames.length >> 1;
+    frames = frames.slice(Math.max(0, mid - 7), mid + 8);
+    return { bits: Int8Array.from(g.bits), image: medianImage(frames.map((t) => views[t]), w * h * 3),
+             start: g.frames[0] / fps, end: (g.frames[g.frames.length - 1] + 1) / fps };
+  });
+}
+
+function medianImage(list, n) {
+  const out = new Uint8Array(n), buf = new Uint8Array(list.length), m = list.length;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < m; j++) buf[j] = list[j][i];
+    buf.sort();
+    out[i] = m % 2 ? buf[(m - 1) >> 1] : Math.floor((buf[m / 2 - 1] + buf[m / 2]) / 2);
+  }
+  return out;
+}
+
+// Share of lit segments in common, counting only segments that both sides can see.
+function overlap(a, b) {
+  let inter = 0, union = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === HIDDEN || b[i] === HIDDEN) continue;
+    const x = a[i] === LIT, y = b[i] === LIT;
+    if (x && y) inter++;
+    if (x || y) union++;
+  }
+  return union ? inter / union : 1;
+}
+
+// Match reference states to test states in order. Gaps at either end cost nothing.
+// With a known time offset, two states that do not overlap in time match badly.
+function alignSequences(ref, test, offset = null, gap = -0.5) {
+  const n = ref.length, m = test.length;
+  const sim = ref.map((r) => test.map((t) => {
+    let v = 2 * overlap(r.bits, t.bits) - 1;
+    if (offset !== null && Math.min(r.end + offset, t.end) - Math.max(r.start + offset, t.start) <= 0.02) v -= 1;
+    return v;
+  }));
+  const score = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++)
+    score[i][j] = Math.max(score[i - 1][j - 1] + sim[i - 1][j - 1], score[i - 1][j] + gap, score[i][j - 1] + gap);
+  const ends = [];
+  for (let jj = 0; jj <= m; jj++) ends.push([n, jj]);
+  for (let ii = 0; ii <= n; ii++) ends.push([ii, m]);
+  let [i, j] = ends[0];
+  for (const [a, b] of ends) if (score[a][b] > score[i][j]) { i = a; j = b; }
+  const pairs = [];
+  for (let ii = n - 1; ii >= i; ii--) pairs.push([ii, null]);
+  for (let jj = m - 1; jj >= j; jj--) pairs.push([null, jj]);
+  while (i > 0 && j > 0) {
+    if (score[i][j] === score[i - 1][j - 1] + sim[i - 1][j - 1]) { pairs.push([i - 1, j - 1]); i--; j--; }
+    else if (score[i][j] === score[i - 1][j] + gap) { pairs.push([i - 1, null]); i--; }
+    else { pairs.push([null, j - 1]); j--; }
+  }
+  for (let ii = i - 1; ii >= 0; ii--) pairs.push([ii, null]);
+  for (let jj = j - 1; jj >= 0; jj--) pairs.push([null, jj]);
+  return pairs.reverse();
+}
+
+// ======================================================================= colour
+const SRGB_LINEAR = Float64Array.from({ length: 256 }, (_, v) => {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+});
+
+// Same as OpenCV COLOR_BGR2Lab on float input (sRGB, D65).
+function toLab(img, n) {
+  const out = new Float32Array(n * 3);
+  const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  for (let i = 0; i < n; i++) {
+    const R = SRGB_LINEAR[img[3 * i]], G = SRGB_LINEAR[img[3 * i + 1]], B = SRGB_LINEAR[img[3 * i + 2]];
+    const X = (0.412453 * R + 0.357580 * G + 0.180423 * B) / 0.950456;
+    const Y = 0.212671 * R + 0.715160 * G + 0.072169 * B;
+    const Z = (0.019334 * R + 0.119193 * G + 0.950227 * B) / 1.088754;
+    const fy = f(Y);
+    out[3 * i] = Y > 0.008856 ? 116 * Math.cbrt(Y) - 16 : 903.3 * Y;
+    out[3 * i + 1] = 500 * (f(X) - fy);
+    out[3 * i + 2] = 200 * (fy - f(Z));
+  }
+  return out;
+}
+
+function deltaE2000([L1, a1, b1], [L2, a2, b2]) {
+  const rad = (d) => (d * Math.PI) / 180, deg = (r) => (r * 180) / Math.PI;
+  const cBar = (Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2;
+  const g = 0.5 * (1 - Math.sqrt(cBar ** 7 / (cBar ** 7 + 25 ** 7)));
+  const a1p = (1 + g) * a1, a2p = (1 + g) * a2;
+  const c1p = Math.hypot(a1p, b1), c2p = Math.hypot(a2p, b2);
+  const h1p = ((deg(Math.atan2(b1, a1p)) % 360) + 360) % 360, h2p = ((deg(Math.atan2(b2, a2p)) % 360) + 360) % 360;
+  const dl = L2 - L1, dc = c2p - c1p;
+  let dh = 0;
+  if (c1p * c2p) { dh = h2p - h1p; if (dh > 180) dh -= 360; else if (dh < -180) dh += 360; }
+  const dH = 2 * Math.sqrt(c1p * c2p) * Math.sin(rad(dh / 2));
+  const lBar = (L1 + L2) / 2, cpBar = (c1p + c2p) / 2;
+  let hBar;
+  if (!(c1p * c2p)) hBar = h1p + h2p;
+  else if (Math.abs(h1p - h2p) <= 180) hBar = (h1p + h2p) / 2;
+  else hBar = h1p + h2p < 360 ? (h1p + h2p + 360) / 2 : (h1p + h2p - 360) / 2;
+  const t = 1 - 0.17 * Math.cos(rad(hBar - 30)) + 0.24 * Math.cos(rad(2 * hBar)) + 0.32 * Math.cos(rad(3 * hBar + 6)) - 0.20 * Math.cos(rad(4 * hBar - 63));
+  const theta = 30 * Math.exp(-(((hBar - 275) / 25) ** 2));
+  const rc = 2 * Math.sqrt(cpBar ** 7 / (cpBar ** 7 + 25 ** 7));
+  const sl = 1 + (0.015 * (lBar - 50) ** 2) / Math.sqrt(20 + (lBar - 50) ** 2);
+  const sc = 1 + 0.045 * cpBar, sh = 1 + 0.015 * cpBar * t, rt = -Math.sin(rad(2 * theta)) * rc;
+  return Math.sqrt((dl / sl) ** 2 + (dc / sc) ** 2 + (dH / sh) ** 2 + rt * (dc / sc) * (dH / sh));
+}
+
+// ======================================================================= compare one state
+function compareState(ref, test, coreList, n) {
+  const r = ref.bits, t = test.bits, k = coreList.length;
+  const missing = [], extra = [], hidden = [];
+  for (let s = 0; s < k; s++) {
+    if (r[s] === LIT && t[s] === DARK) missing.push(s);
+    if (r[s] === DARK && t[s] === LIT) extra.push(s);
+    if ((r[s] === HIDDEN || t[s] === HIDDEN) && (r[s] === LIT || t[s] === LIT)) hidden.push(s);
+  }
+  const refLab = toLab(ref.image, n), testLab = toLab(test.image, n), segments = [];
+  for (let s = 0; s < k; s++) {
+    if (!(r[s] === LIT && t[s] === LIT)) continue;
+    const core = coreList[s], lr = [0, 0, 0], lt = [0, 0, 0], Lr = [], Lt = [];
+    let saturated = 0;
+    for (const p of core) {
+      for (let c = 0; c < 3; c++) { lr[c] += refLab[3 * p + c]; lt[c] += testLab[3 * p + c]; }
+      Lr.push(refLab[3 * p]); Lt.push(testLab[3 * p]);
+      const rm = Math.min(ref.image[3 * p], ref.image[3 * p + 1], ref.image[3 * p + 2]);
+      const tm = Math.min(test.image[3 * p], test.image[3 * p + 1], test.image[3 * p + 2]);
+      if (rm >= 250 || tm >= 250) saturated++;
+    }
+    for (let c = 0; c < 3; c++) { lr[c] /= core.length; lt[c] /= core.length; }
+    const e = { segment: s, refLab: lr, testLab: lt, dL: lt[0] - lr[0], dE: deltaE2000(lr, lt),
+                saturated: saturated / core.length,
+                darkSpot: percentile(sortNum(Lt), 10) - percentile(sortNum(Lr), 10) };
+    // White light above the camera limit reads 255 everywhere: its brightness cannot be compared.
+    e.colourFlag = e.saturated < 0.5 && (e.dE > SET.deLimit || Math.abs(e.dL) > SET.dlLimit);
+    // A dark spot inside a lit segment pulls its darkest tenth down, also when the rest is saturated.
+    e.spotFlag = e.darkSpot < -SET.spotLimit;
+    segments.push(e);
+  }
+  const measurable = segments.filter((e) => e.saturated < 0.5);
+  const verdict = missing.length || extra.length ? 'fail'
+    : hidden.length || segments.some((e) => e.colourFlag || e.spotFlag) ? 'warn' : 'pass';
+  return { verdict, missing, extra, hidden, segments,
+           maxDE: measurable.length ? Math.max(...measurable.map((e) => e.dE)) : null,
+           meanDL: measurable.length ? measurable.reduce((s, e) => s + e.dL, 0) / measurable.length : null };
+}
+
+// ======================================================================= pictures
+function rgbCanvas(img, w, h, scale = 1, dim = 1) {
+  const c = document.createElement('canvas');
+  c.width = w * scale; c.height = h * scale;
+  const ctx = c.getContext('2d'), out = ctx.createImageData(w * scale, h * scale), d = out.data;
+  for (let y = 0; y < h * scale; y++) for (let x = 0; x < w * scale; x++) {
+    const s = (Math.floor(y / scale) * w + Math.floor(x / scale)) * 3, o = (y * w * scale + x) * 4;
+    d[o] = img[s] * dim; d[o + 1] = img[s + 1] * dim; d[o + 2] = img[s + 2] * dim; d[o + 3] = 255;
+  }
+  ctx.putImageData(out, 0, 0);
+  return c;
+}
+
+// Outline pixels of a segment at 2x, optionally thickened.
+function outline(ctx, seg, w, h, colour, thick) {
+  const set = new Set(seg.idx), img = ctx.getImageData(0, 0, w * 2, h * 2), d = img.data;
+  const inside = (x, y) => x >= 0 && y >= 0 && x < w * 2 && y < h * 2 && set.has((y >> 1) * w + (x >> 1));
+  const x0 = Math.max(0, seg.x0 * 2 - 3), x1 = Math.min(w * 2 - 1, seg.x1 * 2 + 4);
+  const y0 = Math.max(0, seg.y0 * 2 - 3), y1 = Math.min(h * 2 - 1, seg.y1 * 2 + 4);
+  const edge = [];
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++)
+    if (inside(x, y) && (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1))) edge.push([x, y]);
+  const r = thick ? 1 : 0;
+  for (const [x, y] of edge) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const xx = x + dx, yy = y + dy;
+    if (xx < 0 || yy < 0 || xx >= w * 2 || yy >= h * 2) continue;
+    const o = (yy * w * 2 + xx) * 4;
+    d[o] = colour[0]; d[o + 1] = colour[1]; d[o + 2] = colour[2];
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function label(ctx, text, x, y) {
+  ctx.font = 'bold 15px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 4; ctx.strokeStyle = '#000'; ctx.strokeText(text, x, y);
+  ctx.fillStyle = '#fff'; ctx.fillText(text, x, y);
+}
+
+function diffCanvas(test, result, segs, w, h) {
+  const img = Uint8Array.from(test.image, (v) => Math.floor(v * 0.45));
+  for (const s of result.missing) for (const p of segs[s].idx) img.set([230, 40, 40], 3 * p);
+  for (const s of result.extra) for (const p of segs[s].idx) img.set([40, 160, 230], 3 * p);
+  const c = rgbCanvas(img, w, h, 2), ctx = c.getContext('2d');
+  segs.forEach((seg) => outline(ctx, seg, w, h, [90, 90, 90], false));
+  const flagged = new Set(result.segments.filter((e) => e.colourFlag || e.spotFlag).map((e) => e.segment));
+  flagged.forEach((s) => outline(ctx, segs[s], w, h, [255, 220, 0], true));
+  result.hidden.forEach((s) => outline(ctx, segs[s], w, h, [200, 80, 200], true));
+  const marked = [...new Set([...result.missing, ...result.extra, ...flagged, ...result.hidden])].sort((a, b) => a - b);
+  marked.forEach((s) => label(ctx, String(s + 1), segs[s].cx * 2, segs[s].cy * 2));
+  return c;
+}
+
+function mapCanvas(darkest, segs, w, h) {
+  const rgb = new Uint8Array(w * h * 3);
+  for (let i = 0; i < w * h; i++) rgb.fill(Math.floor(darkest[i] * 0.6), 3 * i, 3 * i + 3);
+  const c = rgbCanvas(rgb, w, h, 2), ctx = c.getContext('2d');
+  segs.forEach((seg) => outline(ctx, seg, w, h, [120, 200, 120], false));
+  segs.forEach((seg, s) => label(ctx, String(s + 1), seg.cx * 2, seg.cy * 2));
+  return c;
+}
+
+// ======================================================================= report
+const fmt = (v, d = 1) => (v === null || v === undefined ? '—' : v.toFixed(d));
+const sign = (v) => (v >= 0 ? '+' : '') + v.toFixed(1);
+const nums = (list) => list.map((s) => s + 1).join('、');
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = (n) => String(n).padStart(2, '0');
+
+function reasons(row) {
+  const r = row.result;
+  if (!r) {
+    const only = row.ref || row.test, side = row.test ? '被测' : '标准';
+    if (row.verdict === 'outside') return [`只在${side}录像里，另一段录像开始前或结束后才出现`];
+    if (row.verdict === 'warn') return [`只在${side}录像出现 ${(only.end - only.start).toFixed(2)} 秒，多半是切换瞬间拍到的过渡画面`];
+    return [row.test ? '被测录像多出这个状态' : '标准录像有这个状态，被测录像没有'];
+  }
+  const out = [];
+  if (r.missing.length) out.push(`段 ${nums(r.missing)} 该亮没亮`);
+  if (r.extra.length) out.push(`段 ${nums(r.extra)} 不该亮却亮了`);
+  if (r.hidden.length) out.push(`段 ${nums(r.hidden)} 被灯光反射遮住，无法判断亮灭`);
+  for (const e of r.segments) {
+    const issues = [];
+    if (e.colourFlag) issues.push(`颜色或亮度偏差 ΔE ${e.dE.toFixed(1)}，ΔL ${sign(e.dL)}`);
+    if (e.spotFlag) issues.push(`局部偏暗，最暗处 ΔL ${sign(e.darkSpot)}`);
+    if (issues.length) out.push(`段 ${e.segment + 1} ` + issues.join('；'));
+  }
+  return out;
+}
+
+// src(kind, n) gives the picture address: a data URL in the page, a file name in the zip.
+function reportBody(rows, meta, src) {
+  const counts = Object.fromEntries(Object.keys(VERDICT).map((k) => [k, rows.filter((r) => r.verdict === k).length]));
+  const parts = ["<div class='facts'>",
+    `<span>标准 <b>${esc(meta.ref)}</b></span><span>被测 <b>${esc(meta.test)}</b></span>`,
+    `<span>状态 <b>${rows.length}</b></span>`,
+    `<span class='tag pass'>合格 ${counts.pass}</span><span class='tag warn'>需复核 ${counts.warn}</span>`,
+    `<span class='tag fail'>不合格 ${counts.fail}</span>`,
+    counts.outside ? `<span class='tag outside'>录像未覆盖 ${counts.outside}</span>` : '', '</div>'];
+  const problems = rows.filter((r) => r.verdict === 'fail' || r.verdict === 'warn');
+  if (problems.length) parts.push("<nav class='jump'>" + problems.map((r) => `<a class='tag ${r.verdict}' href='#s${pad(r.n)}'>状态 ${pad(r.n)}</a>`).join('') + '</nav>');
+  if (meta.lost > 0.2) parts.push(`<p class='note-box'>有 ${Math.round(meta.lost * 100)}% 的画面没有跟踪到显示板，结果可能不完整。请重新标四个角，或者拿稳一点重新录。</p>`);
+  if (meta.saturated > 0.3) parts.push(`<p class='note-box'>白色亮段有 ${Math.round(meta.saturated * 100)}% 的像素已过曝（读数 255），这些段只能判断亮灭和局部偏暗，不能比较亮度。要比亮度，请把相机画面调暗后重新录。</p>`);
+  parts.push(`<div class='map'><a href='${src('map')}' target='_blank'><img src='${src('map')}' alt='段编号'></a><div>`,
+    `<p>共 ${meta.segments} 段。下面的原因按这些编号写。</p><div class='legend'>`,
+    "<span><i class='sw' style='background:#e62828'></i>该亮没亮</span>",
+    "<span><i class='sw' style='background:#28a0e6'></i>不该亮却亮了</span>",
+    "<span><i class='sw' style='background:#ffdc00'></i>颜色、亮度或局部偏暗</span>",
+    "<span><i class='sw' style='background:#c850c8'></i>被反光遮住</span></div></div></div>");
+  for (const row of rows) {
+    const times = [];
+    if (row.ref) times.push(`标准 ${row.ref.start.toFixed(2)}–${row.ref.end.toFixed(2)}s`);
+    if (row.test) times.push(`被测 ${row.test.start.toFixed(2)}–${row.test.end.toFixed(2)}s`);
+    const stats = row.result ? `<span class='de'>最大 ΔE ${fmt(row.result.maxDE)}</span><span>平均 ΔL ${fmt(row.result.meanDL)}</span>` : '';
+    parts.push(`<section class='state' id='s${pad(row.n)}'><div class='head'><h3>状态 ${pad(row.n)}</h3>`,
+      `<span class='tag ${row.verdict}'>${VERDICT[row.verdict]}</span><span class='when'>${times.join(' · ')}</span>${stats}</div><div class='imgs'>`);
+    for (const [kind, name] of [['ref', '标准'], ['test', '被测'], ['diff', '差异']]) {
+      const has = kind === 'diff' ? !!row.result : !!row[kind];
+      parts.push(has
+        ? `<figure><a href='${src(kind, row.n)}' target='_blank'><img src='${src(kind, row.n)}' alt='状态 ${pad(row.n)} ${name}' loading='lazy'></a><figcaption>${name}</figcaption></figure>`
+        : `<figure><figcaption>${name}：无</figcaption></figure>`);
+    }
+    parts.push('</div>');
+    const why = reasons(row);
+    if (why.length) parts.push("<ul class='why'>" + why.map((t) => `<li>${esc(t)}</li>`).join('') + '</ul>');
+    parts.push('</section>');
+  }
+  return parts.join('');
+}
+
+function csvText(rows) {
+  const q = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n';
+}
+
+function statesCsv(rows) {
+  const lines = [['状态', '结果', '标准开始s', '标准结束s', '被测开始s', '被测结束s', '标准亮段', '被测亮段', '该亮没亮', '不该亮', '最大ΔE', '平均ΔL', '原因']];
+  const lit = (st) => (st ? nums([...st.bits].map((b, s) => (b === LIT ? s : -1)).filter((s) => s >= 0)) : '');
+  for (const row of rows) {
+    const r = row.result;
+    lines.push([row.n, VERDICT[row.verdict],
+      row.ref ? row.ref.start.toFixed(2) : '', row.ref ? row.ref.end.toFixed(2) : '',
+      row.test ? row.test.start.toFixed(2) : '', row.test ? row.test.end.toFixed(2) : '',
+      lit(row.ref), lit(row.test), r ? nums(r.missing) : '', r ? nums(r.extra) : '',
+      r ? fmt(r.maxDE, 2) : '', r ? fmt(r.meanDL, 2) : '', reasons(row).join('；')]);
+  }
+  return csvText(lines);
+}
+
+function segmentsCsv(rows) {
+  const lines = [['状态', '段', '标准L', '标准a', '标准b', '被测L', '被测a', '被测b', 'ΔL', 'ΔE2000', '最暗处ΔL', '过曝比例', '标记']];
+  for (const row of rows) if (row.result) for (const e of row.result.segments) {
+    const flags = [e.colourFlag ? '颜色/亮度' : '', e.spotFlag ? '局部偏暗' : ''].filter(Boolean).join('；');
+    lines.push([row.n, e.segment + 1, ...e.refLab.map((v) => v.toFixed(1)), ...e.testLab.map((v) => v.toFixed(1)),
+      e.dL.toFixed(2), e.dE.toFixed(2), e.darkSpot.toFixed(2), e.saturated.toFixed(2), flags]);
+  }
+  return csvText(lines);
+}
+
+// ======================================================================= zip (stored, no compression)
+const CRC_TABLE = Uint32Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+
+function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function makeZip(files) {
+  const enc = new TextEncoder(), now = new Date();
+  const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const date = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const chunks = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), crc = crc32(f.data), size = f.data.length;
+    const head = new DataView(new ArrayBuffer(30));
+    [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, time, 2], [12, date, 2], [14, crc, 4],
+     [18, size, 4], [22, size, 4], [26, name.length, 2], [28, 0, 2]].forEach(([o, v, n]) => (n === 4 ? head.setUint32(o, v, true) : head.setUint16(o, v, true)));
+    chunks.push(new Uint8Array(head.buffer), name, f.data);
+    const cd = new DataView(new ArrayBuffer(46));
+    [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, time, 2], [14, date, 2], [16, crc, 4],
+     [20, size, 4], [24, size, 4], [28, name.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4],
+     [42, offset, 4]].forEach(([o, v, n]) => (n === 4 ? cd.setUint32(o, v, true) : cd.setUint16(o, v, true)));
+    central.push(new Uint8Array(cd.buffer), name);
+    offset += 30 + name.length + size;
+  }
+  const cdSize = central.reduce((s, c) => s + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, files.length, 2], [10, files.length, 2], [12, cdSize, 4], [16, offset, 4], [20, 0, 2]]
+    .forEach(([o, v, n]) => (n === 4 ? end.setUint32(o, v, true) : end.setUint16(o, v, true)));
+  return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+}
+
+const pngBytes = (canvas) => new Promise((resolve) => canvas.toBlob((b) => b.arrayBuffer().then((a) => resolve(new Uint8Array(a))), 'image/png'));
+
+// ======================================================================= the whole comparison
+async function compare(progress) {
+  const one = state.mode === 'one';
+  const refV = state.videos.ref, testV = one ? refV : state.videos.test;
+  const refQuad = orderCorners(state.points.ref), testQuad = orderCorners(state.points.test);
+  const layout = frontLayout(refQuad), w = layout.W, h = layout.H, n = w * h;
+
+  let refViews, testViews;
+  if (one) {
+    [refViews, testViews] = await rectify(refV, [refQuad, testQuad], state.frame.ref, layout,
+      (i, total) => progress(`正在读取视频 ${i}/${total} 帧`, 0.85 * i / total));
+  } else {
+    [refViews] = await rectify(refV, [refQuad], state.frame.ref, layout,
+      (i, total) => progress(`正在读取标准视频 ${i}/${total} 帧`, 0.42 * i / total));
+    [testViews] = await rectify(testV, [testQuad], state.frame.test, layout,
+      (i, total) => progress(`正在读取被测视频 ${i}/${total} 帧`, 0.42 + 0.43 * i / total));
+  }
+  const found = (views) => views.filter(Boolean).length;
+  if (found(refViews) < 5 || found(testViews) < 5) throw new Error('lost');
+  const lost = 1 - Math.min(found(refViews) / refViews.length, found(testViews) / testViews.length);
+  const { rows, segs, darkest, saturated } = await analyse(refViews, testViews, layout, refV.fps, testV.fps, progress);
+
+  progress('正在生成结果', 0.97); await nextFrame();
+  const pics = { map: mapCanvas(darkest, segs, w, h), rows: {} };
+  for (const row of rows) {
+    pics.rows[row.n] = {
+      ref: row.ref && rgbCanvas(row.ref.image, w, h),
+      test: row.test && rgbCanvas(row.test.image, w, h),
+      diff: row.result && diffCanvas(row.test, row.result, segs, w, h),
+    };
+  }
+  const meta = { ref: state.names.ref + (one ? '（标准板）' : ''), test: (one ? state.names.ref : state.names.test) + (one ? '（被测板）' : ''),
+                 saturated, segments: segs.length, lost };
+  return { rows, meta, pics };
+}
+
+// From the front views of both boards to one row per state.
+async function analyse(refViews, testViews, layout, refFps, testFps, progress) {
+  const w = layout.W, h = layout.H, n = w * h;
+  progress('正在找出每一段', 0.87); await nextFrame();
+  const fine = fineAlign(darkestImage(refViews, w, h), darkestImage(testViews, w, h), w, h);
+  testViews = testViews.map((v) => (v ? warpView(v, w, h, fine) : null));
+  const { parts, darkest } = findSegments(refViews, w, h, layout);
+  if (!parts.length) throw new Error('nosegments');
+  const fallback = (k) => new Array(k).fill(SET.litThreshold);
+  const first = readBits(refViews, cores(parts, w, h), fallback(parts.length), null);
+  const segs = mergeTogether(parts, first.bits, first.valid, w, h, layout.pad);
+  const coreList = cores(segs, w, h);
+
+  progress('正在比对每个状态', 0.93); await nextFrame();
+  const rb = readBits(refViews, coreList, fallback(segs.length), null);
+  const refStates = splitStates(refViews, rb.bits, rb.valid, refFps, w, h);
+  const tb = readBits(testViews, coreList, rb.cuts, rb.colour);
+  const testStates = splitStates(testViews, tb.bits, tb.valid, testFps, w, h);
+
+  let pairs = alignSequences(refStates, testStates);
+  const same = pairs.filter(([i, j]) => i !== null && j !== null && samePattern(refStates[i].bits, testStates[j].bits))
+    .map(([i, j]) => testStates[j].start - refStates[i].start).sort((a, b) => a - b);
+  if (same.length) {
+    const m = same.length;
+    pairs = alignSequences(refStates, testStates, m % 2 ? same[(m - 1) / 2] : (same[m / 2 - 1] + same[m / 2]) / 2);
+  }
+
+  const rows = pairs.map(([i, j], k) => {
+    const ref = i === null ? null : refStates[i], test = j === null ? null : testStates[j];
+    const row = { n: k + 1, ref, test, verdict: 'fail' };
+    if (ref && test) { row.result = compareState(ref, test, coreList, n); row.verdict = row.result.verdict; }
+    else {
+      const only = ref || test;
+      if (only.end - only.start < SET.minStateSeconds) row.verdict = 'warn';
+    }
+    return row;
+  });
+  const matched = rows.map((r, k) => (r.result ? k : -1)).filter((k) => k >= 0);
+  rows.forEach((r, k) => { if (!r.result && matched.length && (k < matched[0] || k > matched[matched.length - 1])) r.verdict = 'outside'; });
+
+  // Share of lit white pixels at the camera limit: their brightness cannot be compared.
+  let lit = 0, white = 0;
+  for (const st of refStates) st.bits.forEach((b, s) => {
+    if (b !== LIT) return;
+    for (const p of coreList[s]) { lit++; if (Math.min(st.image[3 * p], st.image[3 * p + 1], st.image[3 * p + 2]) >= 250) white++; }
+  });
+  return { rows, segs, darkest, saturated: lit ? white / lit : 0 };
+}
+
+// ======================================================================= page
+const state = {
+  mode: 'one', videos: { ref: null, test: null }, names: { ref: '', test: '' },
+  points: { ref: [], test: [] }, frame: { ref: 0, test: 0 }, running: false, cancel: false, result: null,
+  files: { ref: null, test: null },
+};
+const $ = (s, root = document) => root.querySelector(s);
+
+function setMode(mode) {
+  state.mode = mode;
+  document.querySelectorAll('.choice button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === mode)));
+  const refDrop = $('.drop[data-role=ref]'), testDrop = $('.drop[data-role=test]');
+  testDrop.hidden = mode === 'one';
+  $('[data-title]', refDrop).textContent = mode === 'one' ? '选择视频' : '标准视频';
+  state.points = { ref: [], test: [] };
+  renderMarks();
+}
+
+function showError(text) {
+  const el = $('#video-error');
+  el.textContent = text; el.hidden = !text;
+}
+
+async function chooseFile(role, file) {
+  if (!file) return;
+  showError('');
+  const drop = $(`.drop[data-role=${role}]`);
+  if (engine.on && role === 'test') {
+    state.files.test = file; state.names.test = file.name;
+    $('[data-name]', drop).textContent = file.name;
+    drop.classList.add('done');
+    renderMarks();
+    return;
+  }
+  $('[data-name]', drop).textContent = '正在打开…';
+  try {
+    if (state.videos[role]) URL.revokeObjectURL(state.videos[role].el.src);
+    const v = await loadVideo(URL.createObjectURL(file));
+    frameCount(v);
+    state.videos[role] = v; state.names[role] = file.name; state.files[role] = file;
+    state.frame[role] = v.frames >> 1;
+    $('[data-name]', drop).textContent = file.name + (v.duration > SET.maxSeconds ? `（只看前 ${SET.maxSeconds} 秒）` : '');
+    drop.classList.add('done');
+    state.points[role] = [];
+    if (state.mode === 'one') state.points.test = [];
+    renderMarks();
+  } catch {
+    $('[data-name]', drop).textContent = '点这里选择，或把视频拖进来';
+    drop.classList.remove('done');
+    showError('这个视频打不开。请用微信把视频发一次（会自动转成通用格式），或者把手机相机设成“最兼容”后重新录。');
+  }
+}
+
+function neededRoles() { return state.mode === 'one' ? ['ref'] : ['ref', 'test']; }
+// With the engine, only the standard board is marked: the engine finds every other board itself.
+function markRoles() { return engine.on ? ['ref'] : neededRoles(); }
+function haveVideos() { return markRoles().every((r) => state.videos[r]) && neededRoles().every((r) => state.files[r]); }
+
+function marksDone() {
+  return haveVideos() && state.points.ref.length === 4 && (engine.on || state.points.test.length === 4);
+}
+
+function hintText() {
+  const one = state.mode === 'one', r = state.points.ref.length, t = state.points.test.length;
+  if (engine.on && r < 4) return `<i class='std'>点标准板显示屏的四个角</i>（还差 ${4 - r} 个）`;
+  if (engine.on) return `标好了。点下面的“开始比对”，${one ? '画面里的其他板' : '被测视频里的每块板'}会自动找到。`;
+  if (r < 4) return `<i class='std'>点${one ? '标准板' : '左边标准视频里'}显示屏的四个角</i>（还差 ${4 - r} 个）`;
+  if (t < 4) return `<i class='test'>再点${one ? '被测板' : '右边被测视频里'}显示屏的四个角</i>（还差 ${4 - t} 个）`;
+  return '标好了。点下面的“开始比对”。';
+}
+
+function renderMarks() {
+  const ready = haveVideos();
+  $('#step-mark').hidden = !ready;
+  $('#step-run').hidden = !ready;
+  const box = $('#marks');
+  box.textContent = '';
+  if (!ready) return;
+  for (const role of markRoles()) {
+    const v = state.videos[role];
+    const fig = document.createElement('figure');
+    fig.className = 'mark';
+    const title = state.mode === 'one' ? '视频' : role === 'ref' ? '标准视频' : '被测视频';
+    fig.innerHTML = `<div class='mark-head'><b>${title}</b><label>换一帧更清楚的画面 <input type='range' min='0' max='${v.frames - 1}' value='${state.frame[role]}' aria-label='选择画面'></label></div><canvas width='${v.width}' height='${v.height}' aria-label='点显示屏的四个角'></canvas>`;
+    box.appendChild(fig);
+    const canvas = $('canvas', fig), slider = $('input', fig);
+    slider.addEventListener('change', async () => {
+      state.frame[role] = Number(slider.value);
+      if (state.mode === 'one') { state.points.ref = []; state.points.test = []; } else state.points[role] = [];
+      await drawMark(role, canvas, true);
+      updateHint();
+    });
+    canvas.addEventListener('click', (e) => {
+      if (state.running) return;
+      const rect = canvas.getBoundingClientRect();
+      const pt = [(e.clientX - rect.left) * canvas.width / rect.width, (e.clientY - rect.top) * canvas.height / rect.height];
+      const target = state.mode === 'one' ? (state.points.ref.length < 4 ? 'ref' : 'test') : role;
+      if (state.mode === 'two' && state.points[role].length >= 4) return;
+      if (state.mode === 'one' && state.points.test.length >= 4) return;
+      if (engine.on && state.points.ref.length >= 4) return;
+      state.points[target].push(pt);
+      drawMark(role, canvas, false);
+      updateHint();
+    });
+    drawMark(role, canvas, true);
+  }
+  updateHint();
+}
+
+const frameCache = {};
+let drawing = Promise.resolve();
+
+// One video element serves the preview and the comparison, so draws run one at a time.
+function drawMark(role, canvas, refresh) {
+  drawing = drawing.then(() => drawMarkNow(role, canvas, refresh)).catch(() => {});
+  return drawing;
+}
+
+async function drawMarkNow(role, canvas, refresh) {
+  const v = state.videos[role], ctx = canvas.getContext('2d');
+  if (refresh || !frameCache[role] || frameCache[role].k !== state.frame[role]) {
+    await seek(v.el, (state.frame[role] + 0.5) / v.fps);
+    const c = document.createElement('canvas');
+    c.width = v.width; c.height = v.height;
+    c.getContext('2d').drawImage(v.el, 0, 0, v.width, v.height);
+    frameCache[role] = { k: state.frame[role], canvas: c };
+  }
+  ctx.drawImage(frameCache[role].canvas, 0, 0);
+  const scale = canvas.width / Math.max(canvas.getBoundingClientRect().width, 1);
+  const groups = state.mode === 'one' ? [['ref', '标准'], ['test', '被测']] : [[role, role === 'ref' ? '标准' : '被测']];
+  for (const [key, name] of groups) {
+    const pts = state.points[key], colour = key === 'ref' ? '#f0b400' : '#2f80ed';
+    if (!pts.length) continue;
+    const shape = pts.length === 4 ? orderCorners(pts) : pts;
+    ctx.lineWidth = 3 * scale; ctx.strokeStyle = colour; ctx.fillStyle = colour;
+    ctx.beginPath();
+    shape.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    if (pts.length === 4) ctx.closePath();
+    ctx.stroke();
+    pts.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 6 * scale, 0, 2 * Math.PI); ctx.fill(); });
+    if (pts.length === 4) {
+      const top = shape.reduce((a, b) => (a[1] < b[1] ? a : b));
+      ctx.font = `bold ${Math.round(18 * scale)}px sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+      ctx.lineWidth = 4 * scale; ctx.strokeStyle = '#000'; ctx.strokeText(name, top[0], top[1] - 8 * scale);
+      ctx.fillText(name, top[0], top[1] - 8 * scale);
+    }
+  }
+}
+
+function updateHint() {
+  $('#hint').innerHTML = hintText();
+  $('#start').disabled = !marksDone() || state.running || engine.busy;
+}
+
+function redrawAll() {
+  document.querySelectorAll('#marks canvas').forEach((c, i) => drawMark(markRoles()[state.mode === 'one' ? 0 : i], c, false));
+}
+
+function lock(on) {
+  state.running = on;
+  $('#step-video').classList.toggle('locked', on);
+  $('#step-mark').classList.toggle('locked', on);
+  $('#cancel').hidden = !on || engine.on;
+  $('#progress').hidden = !on;
+  updateHint();
+}
+
+async function start() {
+  if (!marksDone() || state.running) return;
+  state.cancel = false;
+  lock(true);
+  await drawing;
+  $('#results').hidden = true;
+  const bar = $('#progress div'), text = $('#progress-text'), t0 = performance.now();
+  const progress = (msg, f) => { text.textContent = msg; bar.style.width = `${Math.round(f * 100)}%`; };
+  try {
+    state.result = engine.on ? await engineCompare(progress) : await compare(progress);
+    const secs = Math.round((performance.now() - t0) / 1000);
+    text.textContent = `完成，用时 ${secs} 秒。`;
+    if (engine.on) showEngineResults(state.result); else showResults();
+  } catch (err) {
+    const msg = { cancel: '已停止。', lost: '没有跟踪到显示板。请换一帧清楚的画面，重新点四个角。',
+                  nosegments: '没有找到显示屏上的段。请检查四个角是否点在显示屏的边角上。' }[err.message];
+    text.textContent = msg || `出错了：${err.message}`;
+  } finally {
+    lock(false);
+  }
+}
+
+function showResults() {
+  const { rows, meta, pics } = state.result;
+  const urls = { map: pics.map.toDataURL('image/png'), rows: {} };
+  for (const [n, p] of Object.entries(pics.rows)) urls.rows[n] = Object.fromEntries(Object.entries(p).map(([k, c]) => [k, c ? c.toDataURL('image/png') : '']));
+  const src = (kind, n) => (kind === 'map' ? urls.map : urls.rows[n][kind]);
+  const box = $('#results');
+  box.innerHTML = "<h2>3. 比对结果</h2><div class='result-actions'><button type='button' class='btn primary' id='download'>下载全部结果</button><button type='button' class='btn' id='print'>打印或存成 PDF</button></div>" + reportBody(rows, meta, src);
+  box.hidden = false;
+  $('#download').addEventListener('click', download);
+  $('#print').addEventListener('click', () => window.print());
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  box.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+}
+
+async function download() {
+  const btn = $('#download');
+  btn.disabled = true; btn.textContent = '正在打包…';
+  try {
+    const { rows, meta, pics } = state.result, enc = new TextEncoder(), files = [];
+    const name = (kind, n) => (kind === 'map' ? 'segments.png' : `states/state_${pad(n)}_${kind}.png`);
+    files.push({ name: 'segments.png', data: await pngBytes(pics.map) });
+    for (const [n, p] of Object.entries(pics.rows)) for (const [kind, c] of Object.entries(p)) if (c) files.push({ name: name(kind, n), data: await pngBytes(c) });
+    files.push({ name: 'states.csv', data: enc.encode(statesCsv(rows)) });
+    files.push({ name: 'segments.csv', data: enc.encode(segmentsCsv(rows)) });
+    const css = [...document.styleSheets[0].cssRules].map((r) => r.cssText).join('\n');
+    const html = `<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width, initial-scale=1'><title>显示板比对报告</title><style>${css}</style></head><body><main><h1>显示板比对报告</h1>${reportBody(rows, meta, name)}</main></body></html>`;
+    files.unshift({ name: 'report.html', data: enc.encode(html) });
+    const d = new Date(), stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(makeZip(files));
+    a.download = `显示板比对结果_${stamp}.zip`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } finally {
+    btn.disabled = false; btn.textContent = '下载全部结果';
+  }
+}
+
+// ----------------------------------------------------------------------- local engine
+// Opened from the local engine (start.bat), the page lets the engine do the work: it is faster, finds every
+// board by itself, and takes one video after another.
+const engine = { on: false, uploads: new WeakMap(), standard: null, expected: null, queue: [], busy: false };
+
+async function findEngine() {
+  if (!/^https?:$/.test(location.protocol)) return;
+  try {
+    engine.on = (await (await fetch('/api/health', { cache: 'no-store' })).json()).ok === true;
+  } catch {
+    engine.on = false;
+  }
+  $('#save-box').hidden = !engine.on;
+  renderMarks();
+}
+
+async function api(path, body) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+// The engine reads a video by its path. A browser does not tell the path, so the page sends each file once.
+async function upload(file) {
+  if (engine.uploads.has(file)) return engine.uploads.get(file);
+  const res = await fetch(`/api/uploads?name=${encodeURIComponent(file.name)}`, { method: 'PUT', body: file });
+  const data = await res.json();
+  if (!data.ok) throw new Error(data.error);
+  engine.uploads.set(file, data.path);
+  return data.path;
+}
+
+// The corners marked for `role`, on the frame shown for the video `video`.
+const markOf = (role, video) => ({ time: (state.frame[video] + 0.5) / state.videos[video].fps, quad: orderCorners(state.points[role]) });
+
+// One video: the standard board is in every video, where it was marked. Two videos: one standard video for all.
+function standardFor(video) {
+  const s = engine.standard;
+  if (state.mode === 'two' || video === s.video) return { ref: s.video, ref_mark: s.mark };
+  return { ref: video, ref_mark: { frame: 0, quad: s.mark.quad } };
+}
+
+const compareBoards = (video) => api('/api/compare', { template: engine.standard.name, ...standardFor(video),
+                                                        test: `${video}#all`, boards: engine.expected });
+
+async function engineCompare(progress) {
+  progress('正在把视频交给本机程序', 0.05);
+  const video = await upload(state.files.ref);
+  const first = state.mode === 'one' ? video : await upload(state.files.test);
+  progress('正在保存标准板', 0.15);
+  const name = $('#template-name').value.trim() || '默认', mark = markOf('ref', 'ref');
+  const saved = await api('/api/templates', { name, video, ...mark });
+  engine.standard = { name, video, mark };
+  engine.expected = null;
+  showSaved(saved);
+  progress('本机程序正在比对每一块板', 0.3);
+  const result = await compareBoards(first);
+  engine.expected = result.found;
+  return result;
+}
+
+function showSaved(r) {
+  const note = $('#save-note');
+  note.hidden = false;
+  note.textContent = `已保存为模板“${r.name}”：画面里找到 ${r.boards} 块板，标的是 ${r.ref_board} 号。其他软件调用时写 "template": "${r.name}"。`;
+  const link = document.createElement('a');
+  link.href = '/api'; link.target = '_blank'; link.textContent = '接口说明';
+  note.append(' ', link);
+}
+
+function showEngineResults(result) {
+  const box = $('#results');
+  box.innerHTML = "<h2>3. 比对结果</h2><label class='drop' id='more'>"
+    + "<input type='file' multiple accept='video/*,.mp4,.mov,.webm,.m4v,.avi,.mkv,.3gp' class='vh'>"
+    + "<b>继续比对</b><span>把下一段视频拖到这里，可以一次放几段</span></label><div id='runs'></div>";
+  box.hidden = false;
+  const more = $('#more'), input = $('input', more);
+  input.addEventListener('change', () => { addVideos(input.files); input.value = ''; });
+  more.addEventListener('dragover', (e) => { e.preventDefault(); more.classList.add('over'); });
+  more.addEventListener('dragleave', () => more.classList.remove('over'));
+  more.addEventListener('drop', (e) => { e.preventDefault(); more.classList.remove('over'); addVideos(e.dataTransfer.files); });
+  engine.queue = [];
+  fillRun(runCard(state.mode === 'one' ? state.names.ref : state.names.test), result);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  box.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+}
+
+// A card for one video, newest at the top.
+function runCard(name) {
+  const card = document.createElement('article');
+  card.className = 'run';
+  card.innerHTML = `<div class='head'><h3>${esc(name)}</h3><span data-status>排队中</span></div>`;
+  $('#runs').prepend(card);
+  return card;
+}
+
+const BOARD_CSS = { pass: 'pass', warn: 'warn', fail: 'fail', error: 'fail', standard: 'outside' };
+
+function fillRun(card, r) {
+  const c = r.counts, rows = r.boards.map((b) => {
+    const link = b.report_url ? `<a href='${b.report_url}' target='_blank' rel='noopener'>详情</a>` : '';
+    return `<tr><td class='no'>${b.n}号</td><td class='tag ${BOARD_CSS[b.verdict]}'>${esc(b.verdict_text)}</td>`
+      + `<td class='why-cell'>${esc(b.reasons.join('；'))}</td><td class='link'>${link}</td></tr>`;
+  }).join('');
+  $('[data-status]', card).outerHTML = `<span class='tag ${BOARD_CSS[r.verdict]}'>${esc(r.verdict_text)}</span>`
+    + `<span>合格 ${c.pass} · 需复核 ${c.warn} · 不合格 ${c.fail + c.error}</span><span>用时 ${Math.round(r.seconds)} 秒</span>`;
+  card.insertAdjacentHTML('beforeend', (r.error ? `<p class='error'>${esc(r.error)}</p>` : '')
+    + `<div class='run-body'><a href='${r.picture_url}' target='_blank' rel='noopener'><img src='${r.picture_url}' alt='每块板的编号'></a>`
+    + `<table class='boards'><tbody>${rows}</tbody></table></div>`
+    + `<div class='result-actions'><button type='button' class='btn' data-copy>复制文本</button>`
+    + `<a class='btn' href='${r.excel_url}' download>下载 Excel</a>`
+    + `<a class='btn' href='${r.zip_url}' download>下载全部结果</a>`
+    + `<a class='btn' href='${r.report_url}' target='_blank' rel='noopener'>打开报告</a></div>`);
+  const copy = $('[data-copy]', card);
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(r.text);
+      copy.textContent = '已复制';
+    } catch {
+      window.open(r.text_url, '_blank', 'noopener');  // the browser refused: show the text to copy by hand
+    }
+    setTimeout(() => { copy.textContent = '复制文本'; }, 1500);
+  });
+}
+
+function addVideos(files) {
+  for (const file of files) {
+    if (!/^video\//.test(file.type) && !/\.(mp4|mov|m4v|avi|mkv|webm|3gp)$/i.test(file.name)) continue;
+    engine.queue.push({ file, card: runCard(file.name) });
+  }
+  if (!engine.busy) nextVideo();
+}
+
+async function nextVideo() {
+  engine.busy = true;
+  updateHint();
+  while (engine.queue.length) {
+    const { file, card } = engine.queue.shift(), status = $('[data-status]', card);
+    status.textContent = '正在比对…';
+    try {
+      fillRun(card, await compareBoards(await upload(file)));
+    } catch (err) {
+      status.className = 'tag fail';
+      status.textContent = `出错：${err.message}`;
+    }
+  }
+  engine.busy = false;
+  updateHint();
+}
+
+// ----------------------------------------------------------------------- wiring
+document.querySelectorAll('.choice button').forEach((b) => b.addEventListener('click', () => !state.running && setMode(b.dataset.mode)));
+document.querySelectorAll('.drop').forEach((drop) => {
+  const role = drop.dataset.role, input = $('input', drop);
+  input.addEventListener('change', () => chooseFile(role, input.files[0]));
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); chooseFile(role, e.dataTransfer.files[0]); });
+});
+$('#undo').addEventListener('click', () => {
+  const key = state.points.test.length ? 'test' : 'ref';
+  state.points[key].pop(); redrawAll(); updateHint();
+});
+$('#clear').addEventListener('click', () => { state.points = { ref: [], test: [] }; redrawAll(); updateHint(); });
+$('#start').addEventListener('click', start);
+$('#cancel').addEventListener('click', () => { state.cancel = true; });
+window.addEventListener('resize', () => !state.running && redrawAll());
+
+setMode('one');
+const engineReady = findEngine();
+
+// Test hook: only when served over http(s), never when opened from a file.
+(async () => {
+  if (!/^https?:$/.test(location.protocol)) return;
+  const q = new URLSearchParams(location.search);
+  if (!q.get('ref')) return;
+  await engineReady;
+  const quad = (s) => { const v = s.split(',').map(Number); return [0, 2, 4, 6].map((i) => [v[i], v[i + 1]]); };
+  setMode(q.get('mode') === 'two' ? 'two' : 'one');
+  for (const role of ['ref', 'test']) {
+    if (!q.get(role)) continue;
+    const blob = await (await fetch(q.get(role))).blob();
+    state.names[role] = decodeURIComponent(q.get(role).split('/').pop());
+    state.files[role] = new File([blob], state.names[role]);
+    if (engine.on && role === 'test') continue;
+    const v = await loadVideo(URL.createObjectURL(blob));
+    frameCount(v);
+    state.videos[role] = v;
+    state.frame[role] = Number(q.get(role === 'ref' ? 'frame' : 'frame2') || (v.frames >> 1));
+  }
+  state.points.ref = q.get('q1') ? quad(q.get('q1')) : [];
+  state.points.test = q.get('q2') ? quad(q.get('q2')) : [];
+  renderMarks();
+  if (q.get('auto') === '1') start();
+})();
+</script>
+</body>
+</html>
