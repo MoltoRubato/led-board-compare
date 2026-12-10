@@ -1448,6 +1448,26 @@ def learn_reference(views, fps, opts):
             "outlines": segment_outlines(segments), "saturated": saturated}
 
 
+# The last standard learned from a video of its own. The watcher compares video after video with the
+# same standard, so it reads and learns that video once and not once per test video.
+LEARNED = {"panel": None, "key": None, "reference": None}
+LEARNED_LOCK = threading.Lock()
+
+
+def learned_standard(panel, path, board, opts):
+    """learn_reference for board `board` of the video `path`, kept while the template, video and settings stay the same.
+
+    Judging only reads the learned standard, so test videos can share it.
+    """
+    info = Path(path).stat()
+    key = (str(Path(path).resolve()), info.st_mtime_ns, info.st_size, board, tuple(sorted(vars(opts).items())))
+    with LEARNED_LOCK:
+        if LEARNED["panel"] is not panel or LEARNED["key"] != key:
+            views = rectify_video(panel, path, [board], steady=not opts.track_every_frame)[board]
+            LEARNED.update(panel=panel, key=key, reference=learn_reference(views, video_fps(path), opts))
+        return LEARNED["reference"]
+
+
 def judge_board(ref, test_views, test_fps, out, names, opts, started, nav):
     """Compare one board's front views with the learned standard. Writes the report into `out`.
 
@@ -1546,11 +1566,11 @@ def run_compare(panel, ref, test, out, opts):
     steady = not opts.track_every_frame
     if Path(ref_path).resolve() == Path(test_path).resolve():
         views = rectify_video(panel, ref_path, sorted({ref_board, test_board}), steady=steady)
-        ref_views, test_views = views[ref_board], views[test_board]
+        reference = learn_reference(views[ref_board], video_fps(ref_path), opts)
+        test_views = views[test_board]
     else:
-        ref_views = rectify_video(panel, ref_path, [ref_board], steady=steady)[ref_board]
+        reference = learned_standard(panel, ref_path, ref_board, opts)
         test_views = rectify_video(panel, test_path, [test_board], steady=steady)[test_board]
-    reference = learn_reference(ref_views, video_fps(ref_path), opts)
     names = {"ref": f"{Path(ref_path).name}#{ref_board + 1}", "test": f"{Path(test_path).name}#{test_board + 1}"}
     out = Path(out)
     summary = judge_board(reference, test_views, video_fps(test_path), out, names, opts, started,
@@ -1751,10 +1771,9 @@ def run_batch(panel, ref, test_path, out, opts, expected=None, progress=None):
     if same:
         if ref_board not in views:
             raise CompareError(f"画面里没有 {ref_board + 1} 号板，不能用它做标准")
-        ref_views = views[ref_board]
+        reference = learn_reference(views[ref_board], video_fps(ref_path), opts)
     else:
-        ref_views = rectify_video(panel, ref_path, [ref_board], steady=steady)[ref_board]
-    reference = learn_reference(ref_views, video_fps(ref_path), opts)
+        reference = learned_standard(panel, ref_path, ref_board, opts)
     tell(learned_share)
     standard = ref_board if same else None
     first = read_frame(test_path, 0)
