@@ -124,7 +124,7 @@ def open_video(path):
             cap = capture(str(copy))
     try:
         if not cap.isOpened():
-            raise CompareError(f"无法打开视频: {path}")
+            raise CompareError(f"视频打不开，可能已损坏：{path.name}")
         yield cap
     finally:
         cap.release()
@@ -184,6 +184,13 @@ def frames_ahead(path, depth=4):
 def video_fps(path):
     with open_video(path) as cap:
         return cap.get(cv2.CAP_PROP_FPS) or 30.0
+
+
+def video_frames(path):
+    """The number of frames that the video says it has, 0 when it does not say."""
+    with open_video(path) as cap:
+        count = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+    return int(count) if count > 0 else 0
 
 
 def read_frame(path, index):
@@ -503,17 +510,21 @@ class Stillness:
         return response < 0.5 or math.hypot(dx, dy) > STILL
 
 
-def rectify_video(panel, path, boards=None, strict=True, homes=None, steady=True):
+def rectify_video(panel, path, boards=None, strict=True, homes=None, steady=True, progress=None):
     """Front views of the display for each board, one per frame (None where it was not found).
 
     Boards are numbered in reading order on the first frame, and boards=None follows all of them.
     The video is read once for all boards. `homes`, when given, gets each board's place in the
     first frame where it was found. With `steady`, frames where the camera did not move reuse the
-    last places instead of a new search.
+    last places instead of a new search. `progress`, when given, gets the share of the frames read
+    after each frame.
     """
+    total = video_frames(path) if progress else 0
     views, last, known, warps, still, kept = None, {}, {}, {}, None, 0
     with frames_ahead(path) as frames, ThreadPoolExecutor(min(os.cpu_count() or 4, 8)) as pool:
-        for frame in frames:
+        for count, frame in enumerate(frames, start=1):
+            if total:
+                progress(min(count / total, 1.0))
             if still is not None:
                 # Cut the boards out while the camera check runs. A moved frame drops these cuts.
                 is_still = still.start(frame, pool)
@@ -1024,45 +1035,117 @@ def segment_map(darkest, segments, scale=2):
 
 VERDICT_TEXT = {"pass": "合格", "warn": "需复核", "fail": "不合格", "outside": "录像未覆盖"}
 
+# Both reports: tinted neutrals, one blue for links, red for 不合格 and 出错, amber for 需复核, a quiet 合格.
+# Space makes the structure, with a line only between rows. A printed report has no navigation.
 REPORT_CSS = """
-:root { --ink:#1d2327; --muted:#5d6970; --line:#dde3e6; --bg:#f6f7f7; --card:#fff;
-        --pass:#1f7a4d; --warn:#9a6700; --fail:#b42318; }
+:root { --bg: oklch(0.985 0.004 240); --ink: oklch(0.26 0.015 240); --muted: oklch(0.48 0.014 240);
+        --line: oklch(0.9 0.008 240); --blank: oklch(0.94 0.006 240); --hover: oklch(0.955 0.006 240);
+        --off: oklch(0.72 0.01 240); --accent: oklch(0.49 0.14 252);
+        --warn: oklch(0.52 0.11 68); --fail: oklch(0.5 0.19 27);
+        --motion-ease-out: cubic-bezier(0.23, 1, 0.32, 1); }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink);
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased;
        font: 14px/1.5 "Source Han Sans SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; }
-main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
-h1 { font-size: 20px; margin: 0 0 12px; }
-.facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 16px; color: var(--muted); }
-.facts b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-.note { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px;
-        margin: 0 0 16px; }
-.map { display: grid; grid-template-columns: minmax(0, 420px) 1fr; gap: 16px; align-items: start;
-       background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
-       margin: 0 0 16px; }
-.map img { width: 100%; display: block; border-radius: 4px; }
-.map p { margin: 0 0 8px; }
-.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); }
-.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
-.state { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
-         margin: 0 0 12px; }
-.head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin: 0 0 10px; }
-.head h2 { font-size: 15px; margin: 0; min-width: 4.5em; font-variant-numeric: tabular-nums; }
-.head .tag { min-width: 5em; }
-.jump a { min-width: 4.5em; }
-.head span { color: var(--muted); font-variant-numeric: tabular-nums; }
-.tag { font-weight: 600; }
-.tag.pass { color: var(--pass); } .tag.warn { color: var(--warn); } .tag.fail { color: var(--fail); }
-.tag.outside { color: var(--muted); }
-.jump { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 16px; }
-.jump a { text-decoration: none; font-variant-numeric: tabular-nums; }
-.jump a:hover { text-decoration: underline; }
-.imgs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.imgs figure { margin: 0; }
-.imgs img { width: 100%; display: block; border-radius: 4px; background: #000; }
-.imgs figcaption { color: var(--muted); font-size: 12px; margin-top: 4px; }
-.why { margin: 8px 0 0; padding-left: 18px; }
-@media (max-width: 720px) { .imgs, .map { grid-template-columns: 1fr; } }
+main { max-width: 1180px; margin: 0 auto; padding: 0 16px 48px; }
+h1 { margin: 0; font-size: 24px; line-height: 1.3; font-weight: 600; text-wrap: balance; }
+h2 { margin: 0; font-size: 16px; line-height: 1.4; font-weight: 600; }
+a { color: var(--accent); text-decoration-color: color-mix(in oklch, currentColor 35%, transparent);
+    text-decoration-thickness: from-font; text-underline-offset: 0.2em; }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+@media (hover: hover) and (pointer: fine) { a:hover { text-decoration-color: currentColor; } }
+img { display: block; width: 100%; height: auto; border-radius: 4px; background: var(--blank);
+      outline: 1px solid oklch(0.26 0.015 240 / 0.1); outline-offset: -1px; }
+.v { font-weight: 600; white-space: nowrap; }
+.v.pass, .v.outside, .v.standard { color: var(--muted); font-weight: 400; }
+.v.warn { color: var(--warn); }
+.v.fail, .v.error { color: var(--fail); }
+
+.top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px;
+       margin: 0 0 24px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.crumbs { display: flex; flex-wrap: wrap; gap: 4px 8px; min-width: 0; margin: 0; padding: 0; list-style: none;
+          color: var(--muted); }
+.crumbs li { overflow-wrap: anywhere; }
+.crumbs li + li::before { content: "›"; margin-inline-end: 8px; }
+.crumbs li[hidden] + li::before { content: none; }
+.crumbs [aria-current] { color: var(--ink); }
+.pager { display: flex; gap: 16px; margin: 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pager > * { min-width: 6em; }
+.pager .off { color: var(--off); }
+/* 标准, 被测 and 时间: small and quiet */
+.facts { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; font-size: 13px; color: var(--muted); }
+.facts div { display: flex; gap: 6px; min-width: 0; }
+.facts dt { white-space: nowrap; }
+.facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+@media print {
+  body { background: none; }
+  main { max-width: none; padding: 0; }
+  .top { display: none; }
+  a { color: inherit; text-decoration: none; }
+  .v, tr { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
 """
+
+BOARD_CSS = """
+.verdict { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 480px); gap: 24px 48px; align-items: start;
+           margin: 0 0 32px; }
+.reasons { margin: 12px 0 16px; padding: 0; list-style: none; font-size: 16px; }
+.reasons li + li { margin-top: 4px; }
+.at { margin-inline-start: 12px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.map { margin: 0; }
+.map figcaption, .shot figcaption { margin-top: 4px; color: var(--muted); font-size: 13px; }
+.note { max-width: 65em; margin: 16px 0 0; color: var(--muted); }
+/* beside a 差异 picture: only the colours it shows, the same colours as in the picture */
+.legend { display: inline-flex; flex-wrap: wrap; gap: 0 12px; margin: 0 0 0 12px; padding: 0; list-style: none; }
+.key { display: inline-block; width: 10px; height: 10px; margin-inline-end: 6px; border-radius: 2px; }
+.key.missing { background: rgb(230 40 40); } .key.extra { background: rgb(40 160 230); }
+.key.colour { background: rgb(255 220 0); } .key.hidden { background: rgb(200 80 200); }
+/* one row per state: its name and result. It opens to its times, numbers, reasons and pictures. */
+.state-list { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--line); }
+.state { border-top: 1px solid var(--line); scroll-margin-top: 16px; }
+.state h3 { margin: 0; font: inherit; }
+.state h3 button { display: grid; grid-template-columns: 5em minmax(0, 1fr); align-items: baseline; gap: 16px;
+                   width: calc(100% + 16px); margin: 0 -8px; padding: 12px 8px; font: inherit; color: inherit;
+                   text-align: start; background: none; border: 0; border-radius: 6px; cursor: pointer;
+                   transition: background-color 150ms ease-out; }
+@media (hover: hover) and (pointer: fine) { .state h3 button:hover { background: var(--hover); } }
+.name { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.state-body { display: grid; grid-template-rows: 0fr; visibility: hidden;
+              transition: grid-template-rows 150ms var(--motion-ease-out), visibility 0s 150ms; }
+.state.open .state-body { grid-template-rows: 1fr; visibility: visible;
+                          transition: grid-template-rows 200ms var(--motion-ease-out), visibility 0s; }
+.state-body > div { min-height: 0; overflow: hidden; margin: 0 -4px; padding: 0 4px; }
+.meta { margin: 0 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.why { margin: 0 0 12px; padding: 0; list-style: none; }
+.shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding-bottom: 24px; }
+.shot { margin: 0; }
+.blank { display: grid; place-items: center; padding: 8px; border-radius: 4px; background: var(--blank);
+         color: var(--muted); text-align: center; }
+@media (max-width: 900px) { .verdict { grid-template-columns: minmax(0, 1fr); } .map { max-width: 480px; } }
+@media (max-width: 640px) { .shots { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .state-body, .state.open .state-body { transition: none; } }
+@media print {
+  .state:not(.open) .state-body { display: none; }
+  .verdict, .state { break-inside: avoid; }
+}
+"""
+
+# Shows 今天的比对 only over http, where / is the main screen. A report opened as a file has no main screen.
+HOME_SCRIPT = "<script>if (location.protocol.startsWith('http')) document.getElementById('home').hidden = false;</script>"
+
+# Opens and closes one state. A link to a state opens it.
+STATE_SCRIPT = """<script>
+const setOpen = (state, open) => {
+  state.classList.toggle("open", open);
+  state.querySelector("h3 button").setAttribute("aria-expanded", open);
+};
+document.addEventListener("click", (event) => {
+  const head = event.target.closest(".state h3 button"), link = event.target.closest("a[href^='#s']");
+  if (head) setOpen(head.closest(".state"), head.getAttribute("aria-expanded") !== "true");
+  else if (link) setOpen(document.querySelector(link.hash), true);
+});
+</script>"""
 
 
 def fmt(value, digits=1):
@@ -1073,7 +1156,8 @@ def numbers(indices):
     return "、".join(str(s + 1) for s in indices)
 
 
-def state_reasons(row):
+def state_reasons(row, plain=False):
+    """Why one state is not 合格, one line per fault. `plain` writes 色差 and 亮度差 for the report, not ΔE and ΔL."""
     result = row.get("result")
     if result is None:
         only = row["ref"] if row["ref"] is not None else row["test"]
@@ -1093,71 +1177,179 @@ def state_reasons(row):
     for e in result["segments"]:
         issues = []
         if e["colour_flag"]:
-            issues.append(f"颜色或亮度偏差 ΔE {e['dE']:.1f}，ΔL {e['dL']:+.1f}")
+            issues.append(f"颜色或亮度偏差：色差 {e['dE']:.1f}，亮度差 {e['dL']:+.1f}" if plain
+                          else f"颜色或亮度偏差 ΔE {e['dE']:.1f}，ΔL {e['dL']:+.1f}")
         if e["spot_flag"]:
-            issues.append(f"局部偏暗，最暗处 ΔL {e['dark_spot']:+.1f}")
+            issues.append(f"局部偏暗：最暗处亮度差 {e['dark_spot']:+.1f}" if plain
+                          else f"局部偏暗，最暗处 ΔL {e['dark_spot']:+.1f}")
         if issues:
             reasons.append(f"段 {e['segment'] + 1} " + "；".join(issues))
     return reasons
 
 
-def write_report(out, rows, meta):
-    counts = {k: sum(r["verdict"] == k for r in rows) for k in VERDICT_TEXT}
-    parts = [f"<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
-             f"<meta name='viewport' content='width=device-width, initial-scale=1'>"
-             f"<title>显示板比对报告</title><style>{REPORT_CSS}</style></head><body><main>",
-             "<h1>显示板比对报告</h1>",
-             "<div class='facts'>"
-             f"<span>标准 <b>{html.escape(Path(meta['ref']).name)}</b></span>"
-             f"<span>被测 <b>{html.escape(Path(meta['test']).name)}</b></span>"
-             f"<span>状态 <b>{len(rows)}</b></span>"
-             f"<span class='tag pass'>合格 {counts['pass']}</span>"
-             f"<span class='tag warn'>需复核 {counts['warn']}</span>"
-             f"<span class='tag fail'>不合格 {counts['fail']}</span>"
-             + (f"<span class='tag outside'>录像未覆盖 {counts['outside']}</span>" if counts["outside"] else "")
-             + "</div>"]
-    problems = [r for r in rows if r["verdict"] in ("fail", "warn")]
-    if problems:
-        parts.append("<nav class='jump'>" + "".join(
-            f"<a class='tag {r['verdict']}' href='#s{r['n']:02d}'>状态 {r['n']:02d}</a>" for r in problems) + "</nav>")
-    if meta["saturated"] > 0.3:
-        parts.append(f"<p class='note'>白色亮段有 {meta['saturated']:.0%} 的像素已过曝（读数 255），"
-                     "这些段只能判断亮灭和局部偏暗，不能比较亮度。要比亮度，请调低相机曝光后重新录制。</p>")
-    parts.append("<div class='map'><a href='segments.png'><img src='segments.png' alt='段编号'></a><div>"
-                 f"<p>共 {meta['segments']} 段。下面的原因按这些编号写。</p><div class='legend'>"
-                 "<span><i class='sw' style='background:#e62828'></i>该亮没亮</span>"
-                 "<span><i class='sw' style='background:#28a0e6'></i>不该亮却亮了</span>"
-                 "<span><i class='sw' style='background:#ffdc00'></i>颜色、亮度或局部偏暗</span>"
-                 "<span><i class='sw' style='background:#c850c8'></i>被反光遮住</span>"
-                 "</div></div></div>")
+FAULT_WORDS = (("missing", "该亮没亮"), ("extra", "不该亮却亮了"), ("colour", "颜色或亮度偏差"),
+               ("spot", "局部偏暗"), ("hidden", "被反光遮住"))
+
+
+def board_findings(rows):
+    """What is wrong with one board: each kind of fault with its segments, and the states (numbers) where it shows."""
+    segments = {key: set() for key, _ in FAULT_WORDS}
+    states = {key: [] for key, _ in FAULT_WORDS}
+    lost, more = [], []
     for row in rows:
-        n = row["n"]
-        times = []
-        if row["ref"] is not None:
-            times.append(f"标准 {row['ref']['start']:.2f}–{row['ref']['end']:.2f}s")
-        if row["test"] is not None:
-            times.append(f"被测 {row['test']['start']:.2f}–{row['test']['end']:.2f}s")
         result = row.get("result")
-        stats = ""
-        if result:
-            stats = f"<span>最大 ΔE {fmt(result['max_dE'])}</span><span>平均 ΔL {fmt(result['mean_dL'])}</span>"
-        parts.append(f"<section class='state' id='s{n:02d}'><div class='head'><h2>状态 {n:02d}</h2>"
-                     f"<span class='tag {row['verdict']}'>{VERDICT_TEXT[row['verdict']]}</span>"
-                     f"<span>{' · '.join(times)}</span>{stats}</div><div class='imgs'>")
-        for key, label in (("ref", "标准"), ("test", "被测"), ("diff", "差异")):
-            name = row["files"].get(key)
-            if name:
-                parts.append(f"<figure><a href='{name}'><img src='{name}' alt='状态 {n:02d} {label}' "
-                             f"loading='lazy'></a><figcaption>{label}</figcaption></figure>")
-            else:
-                parts.append(f"<figure><figcaption>{label}：无</figcaption></figure>")
-        parts.append("</div>")
-        reasons = state_reasons(row)
-        if reasons:
-            parts.append("<ul class='why'>" + "".join(f"<li>{html.escape(r)}</li>" for r in reasons) + "</ul>")
-        parts.append("</section>")
-    parts.append("</main></body></html>")
-    (out / "report.html").write_text("".join(parts), encoding="utf-8")
+        if result is None:
+            if row["verdict"] == "fail":
+                (lost if row["test"] is None else more).append(row["n"])
+            continue
+        flagged = {"missing": result["missing"], "extra": result["extra"], "hidden": result["hidden"],
+                   "colour": [e["segment"] for e in result["segments"] if e["colour_flag"]],
+                   "spot": [e["segment"] for e in result["segments"] if e["spot_flag"]]}
+        for key, found in flagged.items():
+            if found:
+                segments[key].update(found)
+                states[key].append(row["n"])
+    findings = [(f"段 {numbers(sorted(segments[key]))} {text}", states[key]) for key, text in FAULT_WORDS
+                if segments[key]]
+    if lost:
+        findings.append((f"少了 {len(lost)} 个状态", lost))
+    if more:
+        findings.append((f"多了 {len(more)} 个状态", more))
+    return findings
+
+
+def board_problems(rows):
+    """What is wrong with one board, in a few words: which segments and what kind of fault."""
+    return [words for words, _ in board_findings(rows)]
+
+
+def report_findings(rows):
+    """The reasons at the top of a board report, each with the states where it shows."""
+    findings = board_findings(rows)
+    findings += [(state_reasons(row, plain=True)[0], [row["n"]]) for row in rows
+                 if "result" not in row and row["verdict"] == "warn"]
+    if not any("result" in row for row in rows):
+        findings.insert(0, ("没有和标准对上的状态", []))
+    return findings
+
+
+def html_page(title, css, top, body, script=""):
+    return ("<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
+            "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+            f"<title>{html.escape(title)}</title><style>{REPORT_CSS}{css}</style></head>"
+            f"<body><main>{top}{body}</main>{script}</body></html>")
+
+
+def top_bar(trail, pager=""):
+    """The way back. `trail` holds (text, link) from the top down, and its last entry is this page, with no link."""
+    items = "".join(f"<li><a href='{html.escape(link)}'>{html.escape(text)}</a></li>" if link
+                    else f"<li aria-current='page'>{html.escape(text)}</li>" for text, link in trail)
+    return ("<nav class='top' aria-label='位置'><ol class='crumbs'><li id='home' hidden><a href='/'>今天的比对</a></li>"
+            f"{items}</ol>{HOME_SCRIPT}{pager}</nav>")
+
+
+def facts(pairs):
+    return "<dl class='facts'>" + "".join(f"<div><dt>{label}</dt><dd>{html.escape(str(value))}</dd></div>"
+                                          for label, value in pairs) + "</dl>"
+
+
+def board_pager(nav):
+    """上一块 and 下一块 in the same video. A side with no board keeps its place, so the other never moves."""
+    slots = []
+    for key, word in (("prev", "上一块"), ("next", "下一块")):
+        n = nav.get(key)
+        slots.append(f"<a href='../{n}号/report.html' rel='{key}'>{word} {n}号</a>" if n
+                     else f"<span class='off'>{word}</span>")
+    return "<p class='pager'>" + "".join(slots) + "</p>"
+
+
+def state_links(states):
+    if not states:
+        return ""
+    return "<span class='at'>状态 " + "、".join(f"<a href='#s{n:02d}'>{n:02d}</a>" for n in states) + "</span>"
+
+
+DIFF_KEYS = (("missing", "该亮没亮"), ("extra", "不该亮却亮了"), ("colour", "颜色、亮度或局部偏暗"), ("hidden", "被反光遮住"))
+
+
+def diff_legend(result):
+    """The colours that the 差异 picture of one state shows, each with its word. A state with no fault needs none."""
+    shown = {"missing": len(result["missing"]) > 0, "extra": len(result["extra"]) > 0,
+             "hidden": len(result["hidden"]) > 0,
+             "colour": any(e["colour_flag"] or e["spot_flag"] for e in result["segments"])}
+    keys = "".join(f"<li><i class='key {key}'></i>{text}</li>" for key, text in DIFF_KEYS if shown[key])
+    return f"<ul class='legend' aria-label='颜色'>{keys}</ul>" if keys else ""
+
+
+def state_shots(row, size):
+    """The 标准, 被测 and 差异 pictures of one state. A missing one keeps its place, at the same shape."""
+    w, h = size
+    shots = []
+    for key, label, scale, missing in (("ref", "标准", 1, "标准录像里没有"), ("test", "被测", 1, "被测录像里没有"),
+                                       ("diff", "差异", 2, "两边都有才能比较")):
+        name = row["files"].get(key)
+        picture = (f"<a href='{name}'><img src='{name}' width='{w * scale}' height='{h * scale}' "
+                   f"alt='状态 {row['n']:02d} {label}' loading='lazy'></a>" if name
+                   else f"<div class='blank' style='aspect-ratio: {w} / {h}'>{missing}</div>")
+        caption = label + (diff_legend(row["result"]) if key == "diff" and name else "")
+        shots.append(f"<figure class='shot'>{picture}<figcaption>{caption}</figcaption></figure>")
+    return "<div class='shots'>" + "".join(shots) + "</div>"
+
+
+def state_item(row, size):
+    n, verdict, result = row["n"], row["verdict"], row.get("result")
+    # Chinese fonts draw – and − as long dashes, so a range takes ～ and a sign stays the plain -.
+    meta = [" · ".join(f"{label} {row[key]['start']:.2f}～{row[key]['end']:.2f} 秒"
+                       for key, label in (("ref", "标准"), ("test", "被测")) if row[key] is not None)]
+    if result and result["max_dE"] is None:
+        meta.append("全部过曝，颜色无法比较")
+    elif result:
+        meta.append(f"最大色差 {result['max_dE']:.1f} · 平均亮度差 {result['mean_dL']:+.1f}")
+    is_open = verdict in ("fail", "warn")
+    reasons = state_reasons(row, plain=True)
+    why = "<ul class='why'>" + "".join(f"<li>{html.escape(r)}</li>" for r in reasons) + "</ul>" if reasons else ""
+    # Closed, a state shows its name and result. Its times and numbers wait inside, with its reasons and pictures.
+    return (f"<li class='state{' open' if is_open else ''}' id='s{n:02d}'><h3>"
+            f"<button type='button' aria-expanded='{str(is_open).lower()}' aria-controls='s{n:02d}-body'>"
+            f"<span class='name'>状态 {n:02d}</span><span class='v {verdict}'>{VERDICT_TEXT[verdict]}</span></button></h3>"
+            f"<div class='state-body' id='s{n:02d}-body'><div><p class='meta'>{' · '.join(meta)}</p>{why}"
+            f"{state_shots(row, size)}</div></div></li>")
+
+
+def write_report(out, rows, meta, nav):
+    """One board's report.html: the result and its reasons first, then the segment map and one row per state.
+
+    `nav` holds the board number, and inside a batch the video's name ("parent") and the neighbouring boards
+    that have a report ("prev", "next"). A board compared on its own has no parent and no neighbours.
+    """
+    board, verdict = nav["board"], meta["verdict"]
+    trail = ([(nav["parent"], "../report.html")] if nav.get("parent") else []) + [(f"{board}号", None)]
+    top = top_bar(trail, board_pager(nav) if nav.get("prev") or nav.get("next") else "")
+
+    findings = report_findings(rows)
+    if findings:
+        said = "<ul class='reasons'>" + "".join(f"<li>{html.escape(text)}{state_links(states)}</li>"
+                                               for text, states in findings) + "</ul>"
+    else:
+        said = "<p class='reasons'>和标准一致</p>"
+    map_w, map_h = meta["map_size"]
+    parts = ["<header class='verdict'><div>"
+             f"<h1>{board}号 <span class='v {verdict}'>{VERDICT_TEXT[verdict]}</span></h1>{said}"
+             + facts((("标准", Path(meta["ref"]).name), ("被测", Path(meta["test"]).name),
+                      ("时间", time.strftime("%Y-%m-%d %H:%M"))))
+             + "</div><figure class='map'><a href='segments.png'>"
+             f"<img src='segments.png' width='{map_w}' height='{map_h}' alt='段编号图'></a>"
+             "<figcaption>段号</figcaption></figure></header>"]
+
+    first = next((r["ref"] if r["ref"] is not None else r["test"] for r in rows), None)
+    size = (first["image"].shape[1], first["image"].shape[0]) if first else (0, 0)
+    parts.append("<section aria-label='状态'><ol class='state-list'>"
+                 + "".join(state_item(row, size) for row in rows) + "</ol>")
+    if meta["saturated"] > 0.3:
+        parts.append("<p class='note'>白色亮段过曝，只能判断亮灭和局部偏暗。要比亮度，调低相机曝光后重录。</p>")
+    parts.append("</section>")
+    title = f"{board}号 {VERDICT_TEXT[verdict]}" + (f" · {nav['parent']}" if nav.get("parent") else "")
+    (out / "report.html").write_text(html_page(title, BOARD_CSS, top, "".join(parts), STATE_SCRIPT), encoding="utf-8")
 
 
 # ---------------------------------------------------------------- commands
@@ -1256,36 +1448,11 @@ def learn_reference(views, fps, opts):
             "outlines": segment_outlines(segments), "saturated": saturated}
 
 
-def board_problems(rows):
-    """What is wrong with one board, in a few words: which segments and what kind of fault."""
-    found = {key: set() for key in ("missing", "extra", "colour", "spot", "hidden")}
-    lost = more = 0
-    for row in rows:
-        result = row.get("result")
-        if result is None:
-            if row["verdict"] == "fail":
-                lost += row["test"] is None
-                more += row["ref"] is None
-            continue
-        for key in ("missing", "extra", "hidden"):
-            found[key].update(result[key])
-        for e in result["segments"]:
-            if e["colour_flag"]:
-                found["colour"].add(e["segment"])
-            if e["spot_flag"]:
-                found["spot"].add(e["segment"])
-    words = [f"段 {numbers(sorted(found[key]))} {text}" for key, text in
-             (("missing", "该亮没亮"), ("extra", "不该亮却亮了"), ("colour", "颜色或亮度偏差"),
-              ("spot", "局部偏暗"), ("hidden", "被反光遮住")) if found[key]]
-    if lost:
-        words.append(f"少了 {lost} 个状态")
-    if more:
-        words.append(f"多了 {more} 个状态")
-    return words
+def judge_board(ref, test_views, test_fps, out, names, opts, started, nav):
+    """Compare one board's front views with the learned standard. Writes the report into `out`.
 
-
-def judge_board(ref, test_views, test_fps, out, names, opts, started):
-    """Compare one board's front views with the learned standard. Writes the report into `out`."""
+    `nav` places the report among the others: see write_report.
+    """
     out = Path(out)
     (out / "states").mkdir(parents=True, exist_ok=True)
     segments, cores = ref["segments"], ref["cores"]
@@ -1360,16 +1527,16 @@ def judge_board(ref, test_views, test_fps, out, names, opts, started):
         writer.writerows(segment_rows)
 
     saturated = ref["saturated"]
-    write_report(out, rows, {**names, "saturated": saturated, "segments": len(segments)})
-
     summary = {**summarise(rows, out), **names, "problems": board_problems(rows), "segments": len(segments),
-               "saturated": round(saturated, 3), "seconds": round(time.monotonic() - started, 1), "version": VERSION}
+               "saturated": round(saturated, 3)}
+    map_h, map_w = ref["map"]["image"].shape[:2]
+    write_report(out, rows, {**names, "saturated": saturated, "verdict": summary["verdict"], "map_size": (map_w, map_h)},
+                 nav)
+    summary.update(seconds=round(time.monotonic() - started, 1), version=VERSION)
     (out / "result.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     log.info("完成：%s，%d 个状态，%d 个不合格，用时 %.1f 秒。报告 %s", summary["verdict_text"], len(rows),
              summary["counts"]["fail"], summary["seconds"], out / "report.html")
     return summary
-
-
 
 
 def run_compare(panel, ref, test, out, opts):
@@ -1386,7 +1553,8 @@ def run_compare(panel, ref, test, out, opts):
     reference = learn_reference(ref_views, video_fps(ref_path), opts)
     names = {"ref": f"{Path(ref_path).name}#{ref_board + 1}", "test": f"{Path(test_path).name}#{test_board + 1}"}
     out = Path(out)
-    summary = judge_board(reference, test_views, video_fps(test_path), out, names, opts, started)
+    summary = judge_board(reference, test_views, video_fps(test_path), out, names, opts, started,
+                          {"board": test_board + 1})
     board = {"n": test_board + 1, "verdict": summary["verdict"], "verdict_text": summary["verdict_text"],
              "reasons": summary["problems"], "counts": summary["counts"], "report": summary["report"]}
     write_workbook(out / "结果.xlsx", names["test"], names["ref"], summary["verdict"], [board], folder=lambda b: out)
@@ -1490,6 +1658,15 @@ def number_picture(frame, panel, homes, standard=None, width=1600):
     return img
 
 
+def board_outlines(frame, panel, homes):
+    """Each board's outline as number_picture draws it, in shares of the frame's width and height:
+    {board: [[x, y], ×4]}, so a page can draw on the picture at any size."""
+    height, width = frame.shape[:2]
+    return {b: [[round(float(x) / width, 4), round(float(y) / height, 4)]
+                for x, y in cv2.perspectiveTransform(panel.quad[None], H)[0]]
+            for b, H in homes.items()}
+
+
 def batch_text(result):
     """The plain text result: one line per board, like '1号 pass' or '2号 fail 段 26 该亮没亮'."""
     lines = [f"error {result['error']}"] if result.get("error") else []
@@ -1504,56 +1681,73 @@ def batch_text(result):
     return "\n".join(lines) + "\n"
 
 
-def write_batch_report(out, result):
-    rows = []
-    for b in result["boards"]:
-        name = f"{b['n']}号"
-        link = f"<a href='{name}/report.html'>{name}</a>" if b.get("report") else name
-        css = {"error": "fail", "standard": "outside"}.get(b["verdict"], b["verdict"])
-        rows.append(f"<tr><td>{link}</td><td class='tag {css}'>{BOARD_TEXT[b['verdict']]}</td>"
-                    f"<td>{html.escape('；'.join(b['reasons']))}</td></tr>")
-    c = result["counts"]
-    note = f"<p class='note'>{html.escape(result['error'])}</p>" if result.get("error") else ""
-    page = (f"<!DOCTYPE html><html lang='zh-CN'><head><meta charset='utf-8'>"
-            f"<meta name='viewport' content='width=device-width, initial-scale=1'><title>多块板比对结果</title>"
-            f"<style>{REPORT_CSS}{BATCH_CSS}</style></head><body><main><h1>多块板比对结果</h1>"
-            "<div class='facts'>"
-            f"<span>标准 <b>{html.escape(result['ref'])}</b></span>"
-            f"<span>被测 <b>{html.escape(result['test'])}</b></span>"
-            f"<span class='tag pass'>合格 {c['pass']}</span><span class='tag warn'>需复核 {c['warn']}</span>"
-            f"<span class='tag fail'>不合格 {c['fail'] + c['error']}</span></div>{note}"
-            "<div class='boards'><a href='编号.png'><img src='编号.png' alt='每块板的编号'></a>"
-            "<table><thead><tr><th>板</th><th>结果</th><th>原因</th></tr></thead><tbody>"
-            + "".join(rows) + "</tbody></table></div></main></body></html>")
-    (out / "report.html").write_text(page, encoding="utf-8")
+def write_batch_report(out, result, picture_size):
+    """The video's report.html: one line per board to look at, each linked to its report, then the numbered picture."""
+    rank = {"fail": 0, "error": 0, "warn": 1}
+    tested = [b for b in result["boards"] if b["verdict"] != "standard"]
+    problems = sorted((b for b in tested if b["verdict"] in rank), key=lambda b: (rank[b["verdict"]], b["n"]))
+    lines = []
+    for b in problems:
+        line = (f"<b class='v {'warn' if b['verdict'] == 'warn' else 'fail'}'>{b['n']}号</b>"
+                f"<span>{html.escape('；'.join(b['reasons']))}</span>")
+        lines.append(f"<li><a href='{b['n']}号/report.html'>{line}</a></li>" if b.get("report")
+                     else f"<li><div class='line'>{line}</div></li>")
+    passed = len(tested) - len(problems)
+    width, height = picture_size
+    body = (f"<h1>{html.escape(result['test'])}</h1>"
+            + (f"<p class='error'>{html.escape(result['error'])}</p>" if result.get("error") else "")
+            + "<div class='boards'>"
+            + (f"<ul class='lines'>{''.join(lines)}</ul>" if lines else "<p class='rest'>全部合格</p>" if passed else "")
+            + f"<a class='picture' href='编号.png'><img src='编号.png' width='{width}' height='{height}' "
+            "alt='每块板的编号'></a>"
+            + ("<p class='rest'>其余合格</p>" if lines and passed else "") + "</div>"
+            + facts((("标准", result["ref"]), ("时间", time.strftime("%Y-%m-%d %H:%M")))))
+    top = top_bar([(result["test"], None)])
+    (out / "report.html").write_text(html_page(f"{result['test']} 比对结果", BATCH_CSS, top, body), encoding="utf-8")
 
 
 BATCH_CSS = """
-.boards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.boards img { width: 100%; display: block; border-radius: 4px; background: #000; }
-table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line);
-        border-radius: 8px; }
-th, td { padding: 8px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
-th { color: var(--muted); font-weight: 600; }
-td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
-tr:last-child td { border-bottom: 0; }
-@media (max-width: 720px) { .boards { grid-template-columns: 1fr; } }
+.error { margin: 8px 0 0; color: var(--fail); }
+/* the boards to look at beside the numbered picture; 其余合格 goes under the boards */
+.boards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); grid-template-rows: auto 1fr;
+          gap: 8px 48px; align-items: start; margin: 24px 0 32px; }
+.boards .picture { grid-column: 2; grid-row: 1 / 3; }
+.lines { margin: 0; padding: 0; list-style: none; font-size: 16px; }
+/* one line per board: its number in its colour, then what is wrong; the whole line links to the board's report */
+.lines a, .lines .line { display: grid; grid-template-columns: 3.5em minmax(0, 1fr); padding: 6px 0; color: var(--ink);
+                         text-decoration: none; border-radius: 2px; }
+.lines b { font-variant-numeric: tabular-nums; }
+.lines span { overflow-wrap: anywhere; text-decoration: underline 1px transparent; text-underline-offset: 0.2em;
+              transition: text-decoration-color 150ms ease-out; }
+@media (hover: hover) and (pointer: fine) { .lines a:hover span { text-decoration-color: currentColor; } }
+.rest { margin: 0; padding: 6px 0; color: var(--muted); font-size: 16px; }
+.picture { display: block; }
+@media (max-width: 900px) {
+  .boards { grid-template-columns: minmax(0, 1fr); }
+  .boards .picture { grid-column: auto; grid-row: auto; max-width: 480px; margin: 8px 0; }
+}
 """
 
 
-def run_batch(panel, ref, test_path, out, opts, expected=None):
+def run_batch(panel, ref, test_path, out, opts, expected=None, progress=None):
     """Compare every board in `test_path` with the standard board `ref` (video path, board number).
 
     When the standard board is in the same video, it is numbered too but not judged. Writes a folder
     per board, 结果.txt (one line per board), 编号.png and an overview report.html into `out`.
+    `progress`, when given, gets the share of the work done, from 0 to 1, as the work goes on.
     """
     started = time.monotonic()
+    tell = progress or (lambda share: None)
+    # About how far each step brings the work: reading the frames, learning the standard, judging the boards.
+    read_share, learned_share, judged_share = 0.4, 0.55, 0.95
     (ref_path, ref_board), test_path, out = ref, Path(test_path), Path(out)
     out.mkdir(parents=True, exist_ok=True)
     same = Path(ref_path).resolve() == test_path.resolve()
     homes = {}
     steady = not opts.track_every_frame
-    views = rectify_video(panel, test_path, None, strict=False, homes=homes, steady=steady)
+    tell(0.0)
+    reading = (lambda share: tell(read_share * share)) if progress else None
+    views = rectify_video(panel, test_path, None, strict=False, homes=homes, steady=steady, progress=reading)
     if same:
         if ref_board not in views:
             raise CompareError(f"画面里没有 {ref_board + 1} 号板，不能用它做标准")
@@ -1561,19 +1755,29 @@ def run_batch(panel, ref, test_path, out, opts, expected=None):
     else:
         ref_views = rectify_video(panel, ref_path, [ref_board], steady=steady)[ref_board]
     reference = learn_reference(ref_views, video_fps(ref_path), opts)
-    write_image(out / "编号.png", number_picture(read_frame(test_path, 0), panel, homes, ref_board if same else None))
+    tell(learned_share)
+    standard = ref_board if same else None
+    first = read_frame(test_path, 0)
+    picture = number_picture(first, panel, homes, standard)
+    write_image(out / "编号.png", picture)
+    outlines = board_outlines(first, panel, homes)
 
     ref_name, fps = f"{Path(ref_path).name}#{ref_board + 1}", video_fps(test_path)
+    # The boards that get a report, in order: each report links to the one before and after it.
+    reported = [b for b in sorted(views) if b != standard and any(v is not None for v in views[b])]
 
     def judge(b):
-        entry = {"n": b + 1, "board": b}
-        if same and b == ref_board:
+        entry = {"n": b + 1, "board": b, **({"quad": outlines[b]} if b in outlines else {})}
+        if b == standard:
             return {**entry, "verdict": "standard", "verdict_text": BOARD_TEXT["standard"], "reasons": []}
         try:
-            if not any(v is not None for v in views[b]):
+            if b not in reported:
                 raise CompareError("这块板没有跟踪到")
+            k = reported.index(b)
+            nav = {"board": b + 1, "parent": test_path.name, "prev": reported[k - 1] + 1 if k else None,
+                   "next": reported[k + 1] + 1 if k + 1 < len(reported) else None}
             names = {"ref": ref_name, "test": f"{test_path.name}#{b + 1}"}
-            one = judge_board(reference, views[b], fps, out / f"{b + 1}号", names, opts, started)
+            one = judge_board(reference, views[b], fps, out / f"{b + 1}号", names, opts, started, nav)
         except CompareError as error:
             return {**entry, "verdict": "error", "verdict_text": BOARD_TEXT["error"], "reasons": [str(error)]}
         verdict, reasons = one["verdict"], one["problems"]
@@ -1582,9 +1786,18 @@ def run_batch(panel, ref, test_path, out, opts, expected=None):
         return {**entry, "verdict": verdict, "verdict_text": BOARD_TEXT[verdict], "reasons": reasons,
                 "counts": one["counts"], "report": one["report"]}
 
+    judged, judged_lock = [0], threading.Lock()
+
+    def judge_and_tell(b):
+        entry = judge(b)
+        with judged_lock:  # one at a time, so the share only grows
+            judged[0] += 1
+            tell(learned_share + (judged_share - learned_share) * judged[0] / len(views))
+        return entry
+
     log.info("比对 %d 块板", len(views) - same)
     with ThreadPoolExecutor(min(len(views), os.cpu_count() or 4, 8)) as pool:
-        boards = list(pool.map(judge, sorted(views)))
+        boards = list(pool.map(judge_and_tell, sorted(views)))
 
     tested = [b for b in boards if b["verdict"] != "standard"]
     counts = {k: sum(b["verdict"] == k for b in tested) for k in ("pass", "warn", "fail", "error")}
@@ -1602,9 +1815,9 @@ def run_batch(panel, ref, test_path, out, opts, expected=None):
     result = {"ok": True, "mode": "batch", "verdict": verdict, "verdict_text": BOARD_TEXT[verdict],
               "counts": counts, "boards": boards, "found": len(views), "expected": expected, "error": error,
               "ref": ref_name, "test": test_path.name, "report": str(out / "report.html"),
-              "picture": str(out / "编号.png"), "out": str(out)}
+              "picture": str(out / "编号.png"), "frame_size": [first.shape[1], first.shape[0]], "out": str(out)}
     result["text"] = batch_text(result)
-    write_batch_report(out, result)
+    write_batch_report(out, result, (picture.shape[1], picture.shape[0]))
     write_workbook(out / "结果.xlsx", test_path.name, ref_name, verdict, boards, error,
                    (out / "编号.png").read_bytes())
     result.update(excel=str(out / "结果.xlsx"), seconds=round(time.monotonic() - started, 1), version=VERSION)
@@ -1613,6 +1826,7 @@ def run_batch(panel, ref, test_path, out, opts, expected=None):
     write_whole(out / "result.json", json.dumps(result, ensure_ascii=False, indent=2))
     log.info("完成：%d 块板，%d 合格，%d 需复核，%d 不合格，用时 %.1f 秒。结果 %s", len(tested), counts["pass"],
              counts["warn"], counts["fail"] + counts["error"], result["seconds"], out / "结果.txt")
+    tell(1.0)
     return result
 
 

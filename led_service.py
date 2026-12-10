@@ -28,6 +28,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
+import cv2
+
 import led_compare as lc
 import led_excel
 
@@ -157,6 +159,25 @@ def pick_request(body, ctx):
     return {"ok": True, "path": pick_folder(body.get("title") or "选择文件夹", body.get("start") or "")}
 
 
+def pick_file_request(body, ctx):
+    return {"ok": True, "path": pick_video(body.get("title") or "选择视频", body.get("start") or "")}
+
+
+def standard_request(body, ctx):
+    """Sets the standard of a template: a new standard video, or which of its boards is the standard."""
+    name = str(body.get("template") or ctx.watcher.template_name() or "").strip()
+    if not name:
+        raise lc.CompareError("还没有模板。请先在“单次比对”里标出标准板，存成模板。")
+    if body.get("video"):
+        save_standard_video(ctx.templates, name, body["video"])
+    elif "board" in body:
+        choose_standard_board(ctx.templates, name, body["board"])
+    else:
+        raise lc.CompareError("缺少 video 或 board")
+    ctx.watcher.wake.set()
+    return ctx.watcher.status()
+
+
 def open_request(body, ctx):
     """Opens a file or folder of the results folder or the video folder on this computer."""
     text = str(body.get("path") or "").strip()
@@ -218,17 +239,19 @@ def run_record(folder, results, result):
     record = {"id": rel, "folder": rel, "time": f"{name[:2]}:{name[2:4]}:{name[4:6]}" if name[:6].isdigit() else "",
               "video": result.get("video", ""), "verdict": "error", "verdict_text": lc.BOARD_TEXT["error"],
               "counts": dict.fromkeys(("pass", "warn", "fail", "error"), 0), "found": None, "expected": None,
-              "seconds": result.get("seconds"), "error": result.get("error"), "boards": [], "report_url": None,
-              "excel_url": None, "picture_url": None, "zip_url": None, "text_url": None, "text": ""}
+              "ref": result.get("ref"), "seconds": result.get("seconds"), "error": result.get("error"), "boards": [],
+              "report_url": None,
+              "excel_url": None, "picture_url": None, "zip_url": None, "text_url": None, "text": "", "frame_size": None}
     if not result.get("ok"):
         return record
     if "boards" in result:
         boards = [{"n": b["n"], "verdict": b["verdict"], "verdict_text": b["verdict_text"], "reasons": b["reasons"],
-                   "report_url": results_url(rel, f"{b['n']}号", "report.html") if b.get("report") else None}
+                   "report_url": results_url(rel, f"{b['n']}号", "report.html") if b.get("report") else None,
+                   **({"quad": b["quad"]} if b.get("quad") else {})}
                   for b in result["boards"]]
         record.update(video=result["test"], counts=result["counts"], found=result["found"],
                       expected=result["expected"], text=result["text"], picture_url=results_url(rel, "编号.png"),
-                      text_url=results_url(rel, "结果.txt"))
+                      text_url=results_url(rel, "结果.txt"), frame_size=result.get("frame_size"))
     else:  # run_compare: one board, whose report is the run's own
         video, _, n = result["test"].rpartition("#")
         boards = [{"n": int(n), "verdict": result["verdict"], "verdict_text": lc.BOARD_TEXT[result["verdict"]],
@@ -305,9 +328,120 @@ def write_day_summary(day, runs):
     led_excel.write(day / SUMMARY, [videos, boards])
 
 
+# ---------------------------------------------------------------- standard videos
+
+STANDARD_KEYS = ("folder", "video", "boards", "board", "source")
+
+
+def standard_folder(templates, name):
+    """Where the standard video of a template is kept: next to the templates, never in the video folder,
+    whose videos the watcher moves away."""
+    return templates.parent / "standards" / template_file(templates, name).stem
+
+
+def load_standard(templates, name):
+    """The standard of the template `name`, or None when it has none. `board` counts from 1, and is None
+    until the person chooses one of several boards."""
+    try:
+        saved = json.loads((standard_folder(templates, name) / "standard.json").read_text(encoding="utf-8"))
+        standard = {**{k: saved[k] for k in STANDARD_KEYS}, "quads": saved.get("quads")}
+        kept = standard_folder(templates, name) / standard["folder"]
+        standard.update(path=kept / standard["video"], picture=kept / "编号.png", boards=int(standard["boards"]),
+                        board=int(standard["board"]) if standard["board"] else None)
+    except (lc.CompareError, OSError, ValueError, KeyError, TypeError):
+        return None
+    return standard if standard["path"].is_file() else None
+
+
+def write_standard(templates, name, standard):
+    lc.write_whole(standard_folder(templates, name) / "standard.json",
+                   json.dumps({k: standard[k] for k in (*STANDARD_KEYS, "quads")}, ensure_ascii=False, indent=2))
+
+
+def standard_boards(panel, video):
+    """The first frame of a standard video and its boards, numbered as run_batch numbers them."""
+    frame = lc.read_frame(video, 0)
+    return frame, lc.find_boards(panel, *lc.frame_features(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)))
+
+
+def board_quads(frame, panel, boards):
+    """The outline of each board on the standard's 编号.png, board 1 first."""
+    outlines = lc.board_outlines(frame, panel, dict(enumerate(boards)))
+    return [outlines[b] for b in range(len(boards))]
+
+
+def save_standard_video(templates, name, source):
+    """Copies the chosen video next to the templates, so the person may delete the original, and numbers its
+    boards on 编号.png. With one board, that board is the standard. With more, the person chooses one next."""
+    source = Path(str(source).strip().strip('"'))
+    if source.suffix.lower() not in VIDEO_TYPES:
+        raise lc.CompareError(f"{source.name} 不是视频。请选择一段视频。")
+    if not source.is_file():
+        raise lc.CompareError(f"找不到视频：{source}")
+    panel = lc.Panel.load(template_file(templates, name))
+    folder = standard_folder(templates, name)
+    kept = folder / uuid.uuid4().hex[:12]
+    try:
+        kept.mkdir(parents=True)
+        shutil.copyfile(source, kept / source.name)
+    except OSError as error:
+        shutil.rmtree(kept, ignore_errors=True)
+        raise lc.CompareError(f"标准视频存不进去：{error}") from error
+    try:
+        frame, boards = standard_boards(panel, kept / source.name)
+        if not boards:
+            raise lc.CompareError(f"{source.name} 里没有找到“{name}”这种板。请确认视频和模板选对了。")
+        board = 1 if len(boards) == 1 else None
+        lc.write_image(kept / "编号.png", lc.number_picture(frame, panel, dict(enumerate(boards)), 0 if board else None))
+    except Exception:
+        shutil.rmtree(kept, ignore_errors=True)
+        raise
+    write_standard(templates, name, {"folder": kept.name, "video": source.name, "boards": len(boards),
+                                     "board": board, "source": str(source), "quads": board_quads(frame, panel, boards)})
+    log.info("模板“%s”的标准视频：%s，找到 %d 块板", name, source, len(boards))
+    remove_old_standards(folder, kept.name)
+
+
+def choose_standard_board(templates, name, board):
+    standard = load_standard(templates, name)
+    if standard is None:
+        raise lc.CompareError(f"“{name}”还没有标准视频")
+    if isinstance(board, bool) or not str(board).strip().isdigit() or not 1 <= int(board) <= standard["boards"]:
+        raise lc.CompareError(f"标准板要是 1 到 {standard['boards']} 号")
+    panel = lc.Panel.load(template_file(templates, name))
+    frame, boards = standard_boards(panel, standard["path"])
+    standard.update(board=int(board), quads=board_quads(frame, panel, boards))
+    lc.write_image(standard["picture"], lc.number_picture(frame, panel, dict(enumerate(boards)), standard["board"] - 1))
+    write_standard(templates, name, standard)
+    log.info("模板“%s”的标准板：%d 号", name, standard["board"])
+
+
+def remove_old_standards(folder, keep):
+    """Deletes the copies of earlier standard videos. While a comparison runs, they stay until the next change."""
+    if not RUN_LOCK.acquire(blocking=False):
+        return
+    try:
+        for path in folder.iterdir():
+            if path.is_dir() and path.name != keep:
+                shutil.rmtree(path, ignore_errors=True)
+    finally:
+        RUN_LOCK.release()
+
+
+def standard_view(templates, name):
+    """The standard as the page shows it, or None."""
+    standard = load_standard(templates, name) if name else None
+    if standard is None:
+        return None
+    stamp = standard["picture"].stat().st_mtime_ns if standard["picture"].is_file() else 0
+    url = "/standards/" + quote(f"{standard_folder(templates, name).name}/{standard['folder']}/编号.png")
+    return {"video": standard["video"], "board": standard["board"], "boards": standard["boards"],
+            "picture_url": f"{url}?v={stamp}", "quads": standard["quads"]}
+
+
 # ---------------------------------------------------------------- production watcher
 
-SETTING_KEYS = ("inbox", "outbox", "template", "ref_board", "boards", "running")
+SETTING_KEYS = ("inbox", "outbox", "template", "running")  # an older settings.json also has ref_board and boards
 
 
 def usable_folder(value, what):
@@ -347,18 +481,12 @@ def checked_settings(settings, changes, templates):
             if not template_file(templates, value).is_file():
                 raise lc.CompareError(f"找不到模板“{value}”")
             settings[key] = str(value).strip()
-        elif key == "ref_board":
-            settings[key] = whole_number(value, 1, "标准板的号码")
-        elif key == "boards":
-            settings[key] = None if value in (None, "") else whole_number(value, 2, "板数")
         elif not isinstance(value, bool):
             raise lc.CompareError("running 要是 true 或 false")
         else:
             settings[key] = value
     if Path(settings["inbox"]) == Path(settings["outbox"]):
         raise lc.CompareError("视频文件夹和结果文件夹不能是同一个文件夹")
-    if settings["boards"] and settings["ref_board"] > settings["boards"]:
-        raise lc.CompareError(f"标准板是 {settings['ref_board']} 号，板数至少要有 {settings['ref_board']} 块")
     return settings
 
 
@@ -368,8 +496,6 @@ def load_settings(path, defaults):
     try:
         saved = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
         settings.update({k: saved[k] for k in SETTING_KEYS if k in saved})
-        settings["ref_board"] = int(settings["ref_board"])
-        settings["boards"] = int(settings["boards"]) if settings["boards"] else None
         settings["running"] = settings["running"] is True
     except (OSError, ValueError, TypeError, AttributeError) as error:
         log.warning("设置文件 %s 读不了，改用默认设置：%s", path, error)
@@ -400,13 +526,17 @@ class Watcher:
     """Compares each new video in the video folder, one at a time, and keeps the runs of the day.
 
     The service runs it in a thread and the CLI `watch` in its main thread. A change of the settings
-    applies from the next video on.
+    applies from the next video on. The standard is the standard video saved for the template, so every
+    board of a new video is judged. The CLI can fix it instead: `fixed_ref` (video, board from 0), or
+    `ref_board`, the number of the standard board in each new video. `expected` is the CLI's --boards.
     """
 
-    def __init__(self, settings, templates, save_to=None, opts=None, fixed_ref=None, test_board="all", interval=2.0):
+    def __init__(self, settings, templates, save_to=None, opts=None, fixed_ref=None, ref_board=None, test_board="all",
+                 expected=None, interval=2.0):
         self.settings, self.templates, self.save_to = settings, templates, save_to
         self.opts = opts or lc.settings()
-        self.fixed_ref, self.test_board, self.interval = fixed_ref, str(test_board).lower(), interval
+        self.fixed_ref, self.ref_board, self.expected = fixed_ref, ref_board, expected
+        self.test_board, self.interval = str(test_board).lower(), interval
         self.lock = threading.RLock()
         self.summary_lock = threading.Lock()  # two threads must not write one workbook at once
         self.wake = threading.Event()
@@ -414,6 +544,7 @@ class Watcher:
         self.unmoved = {}  # compared video -> the folder it could not be moved to yet
         self.pending = set()  # (day folder, results folder) whose summary could not be written
         self.current = None  # the video being compared
+        self.progress = None  # how much of the current video is compared, from 0 to 1, when the comparison tells
         self.problem = None  # why the watcher cannot work now
         self.panel, self.panel_key = None, None
         self.day, self.runs = None, []
@@ -425,6 +556,15 @@ class Watcher:
 
     def template_name(self):
         return self.settings.get("template") or default_template(self.templates)
+
+    def reference(self, video):
+        """The standard for `video`: (video path, board from 0), or None while the template has no standard."""
+        if self.fixed_ref:
+            return self.fixed_ref
+        if self.ref_board:
+            return video, self.ref_board - 1
+        standard = load_standard(self.templates, self.template_name()) if self.template_name() else None
+        return (standard["path"], standard["board"] - 1) if standard and standard["board"] else None
 
     def refresh_day(self):
         """Starts a new list of runs at midnight, and when the results folder changes."""
@@ -466,14 +606,20 @@ class Watcher:
             self.refresh_day()
             settings = {**self.settings, "template": self.template_name()}
             current, problem, runs, pending = self.current, self.problem, list(self.runs), bool(self.pending)
+            progress = self.progress
             skip = set(self.unmoved) | {current}
         waiting = sum(p not in skip for p in videos_in(Path(settings["inbox"])))
+        standard = standard_view(self.templates, settings["template"])
         if current:
             state, message = "working", f"正在比对 {current.name}"
             if not settings["running"]:
                 message += "，比完这一段就停止"
             elif waiting:
                 message += f"（还有 {waiting} 段在排队）"
+        elif settings["template"] and not self.fixed_ref and not self.ref_board and not (standard and standard["board"]):
+            # the videos wait in the video folder until the template has its standard
+            state = "setup"
+            message = f"先给“{settings['template']}”选一段标准视频" if not standard else "先选标准视频里哪块是标准板"
         elif not settings["running"]:
             state, message = "stopped", "已停止"
         elif problem:
@@ -484,14 +630,16 @@ class Watcher:
             state, message = "waiting", "正在等待新视频"
         tested = [b for r in runs for b in r["boards"] if b["verdict"] != "standard"]
         today = {"date": self.day.name, "videos": len(runs), "boards": len(tested),
-                 **{k: sum(b["verdict"] == k for b in tested) for k in ("pass", "warn", "fail", "error")}}
-        today["error"] += sum(not r["boards"] for r in runs)  # a video that could not be compared at all
+                 **{k: sum(b["verdict"] == k for b in tested) for k in ("pass", "warn", "fail", "error")},
+                 "videos_failed": sum(not r["boards"] for r in runs)}  # videos that could not be compared at all
+        today["error"] += today["videos_failed"]
         ids = [r["id"] for r in runs]
         partial = after in ids
         if partial:
             runs = runs[ids.index(after) + 1:]
-        return {"ok": True, "settings": settings, "state": state, "message": message,
+        return {"ok": True, "settings": settings, "standard": standard, "state": state, "message": message,
                 "current": current.name if current else None, "waiting": waiting, "summary_pending": pending,
+                "progress": None if current is None or progress is None else round(progress, 3),
                 "today": today, "runs": runs[::-1], "partial": partial}
 
     def start(self):
@@ -531,10 +679,15 @@ class Watcher:
         except lc.CompareError as error:
             self.set_problem(str(error))
             return False
-        if not ready:
+        ref = self.reference(ready[0]) if ready else None
+        if ref is None:  # nothing new, or no standard yet: the videos wait
             self.set_problem(None)
             return False
-        return self.compare(ready[0], panel, settings)
+        return self.compare(ready[0], panel, ref, settings)
+
+    def set_progress(self, share):
+        with self.lock:
+            self.progress = share
 
     def set_problem(self, message):
         with self.lock:
@@ -574,19 +727,22 @@ class Watcher:
         self.seen = now
         return sorted(ready, key=lambda p: (now[p][1], p.name))
 
-    def compare(self, video, panel, settings):
-        """Compares one video, keeps its run and moves it away. False when the results folder cannot be written."""
+    def compare(self, video, panel, ref, settings):
+        """Compares one video with the standard `ref`, keeps its run and moves the video away.
+
+        False when the results folder cannot be written.
+        """
         results = Path(settings["outbox"])
         with RUN_LOCK:
             with self.lock:
-                self.current = video
+                self.current, self.progress = video, None
             log.info("比对 %s", video.name)
             try:
                 folder = new_run_folder(results, video)
                 try:
-                    ref = self.fixed_ref or (video, settings["ref_board"] - 1)
                     if self.test_board == "all":
-                        result = lc.run_batch(panel, ref, video, folder, self.opts, settings["boards"])
+                        result = lc.run_batch(panel, ref, video, folder, self.opts, self.expected,
+                                              progress=self.set_progress)
                     else:
                         test = lc.parse_spec(f"{video}#{self.test_board}")
                         result = lc.run_compare(panel, ref, test, folder, self.opts)
@@ -605,7 +761,7 @@ class Watcher:
                 return False
             finally:
                 with self.lock:
-                    self.current = None
+                    self.current, self.progress = None, None
         self.set_problem(None)
         self.add(folder, results, result)
         self.move(video, DONE if result.get("ok") else FAILED)
@@ -687,31 +843,26 @@ def applescript_text(text):
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def folder_dialog_script(title, start):
-    lines = ["[Console]::OutputEncoding = [Text.Encoding]::UTF8",
-             "Add-Type -AssemblyName System.Windows.Forms",
-             "[System.Windows.Forms.Application]::EnableVisualStyles()",
-             # An owner window that stays on top brings the dialog in front of the browser.
-             "$owner = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false}",
-             "$dialog = New-Object System.Windows.Forms.FolderBrowserDialog",
-             f"$dialog.Description = {powershell_text(title)}",
-             "$dialog.ShowNewFolderButton = $true"]
-    if start:
-        lines.append(f"$dialog.SelectedPath = {powershell_text(start)}")
-    lines += ["if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) "
-              "{ [Console]::Out.Write($dialog.SelectedPath) }",
-              "$owner.Dispose()"]
-    return "\n".join(lines)
+def windows_dialog_script(dialog, settings, result):
+    """PowerShell that shows a Windows Forms dialog in front of the browser and writes the property `result` when
+    the person presses OK."""
+    return "\n".join(["[Console]::OutputEncoding = [Text.Encoding]::UTF8",
+                      "Add-Type -AssemblyName System.Windows.Forms",
+                      "[System.Windows.Forms.Application]::EnableVisualStyles()",
+                      # An owner window that stays on top brings the dialog in front of the browser.
+                      "$owner = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false}",
+                      f"$dialog = New-Object System.Windows.Forms.{dialog}",
+                      *(f"$dialog.{key} = {value}" for key, value in settings),
+                      "if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) "
+                      f"{{ [Console]::Out.Write($dialog.{result}) }}",
+                      "$owner.Dispose()"])
 
 
-def pick_folder(title, start):
-    """Shows the folder dialog of this computer. The chosen folder, or None when the person cancels."""
-    title, start = str(title)[:200], str(start)
-    start = start if start and Path(start).is_dir() else ""
-    cannot = "这台电脑弹不出选择文件夹的窗口。请把文件夹的路径复制下来，粘贴到输入框里。"
+def ask_this_pc(windows_script, mac_script, cannot):
+    """Shows a dialog of this computer. The chosen path, or None when the person cancels."""
     if sys.platform == "win32":
         # Base64 of UTF-16 keeps Chinese names intact whatever the code page of the console is.
-        script = base64.b64encode(folder_dialog_script(title, start).encode("utf-16-le")).decode("ascii")
+        script = base64.b64encode(windows_script.encode("utf-16-le")).decode("ascii")
         command = ["powershell.exe", "-NoProfile", "-STA", "-EncodedCommand", script]
         try:
             done = subprocess.run(command, capture_output=True, timeout=PICK_SECONDS, creationflags=CREATE_NO_WINDOW)
@@ -721,15 +872,12 @@ def pick_folder(title, start):
             raise lc.CompareError(cannot) from error
         path = done.stdout.decode("utf-8", "replace").lstrip("\ufeff").strip()
         if done.returncode and not path:
-            log.warning("选择文件夹的窗口出错：%s", done.stderr.decode("mbcs" if os.name == "nt" else "utf-8", "replace"))
+            log.warning("选择窗口出错：%s", done.stderr.decode("mbcs" if os.name == "nt" else "utf-8", "replace"))
             raise lc.CompareError(cannot)
         return path or None
     if sys.platform == "darwin":
-        script = f"POSIX path of (choose folder with prompt {applescript_text(title)}"
-        if start:
-            script += f" default location (POSIX file {applescript_text(start)})"
         try:
-            done = subprocess.run(["osascript", "-e", script + ")"], capture_output=True, timeout=PICK_SECONDS)
+            done = subprocess.run(["osascript", "-e", mac_script], capture_output=True, timeout=PICK_SECONDS)
         except subprocess.TimeoutExpired:
             return None
         except OSError as error:
@@ -738,8 +886,37 @@ def pick_folder(title, start):
             if b"-128" in done.stderr:  # the person pressed Cancel
                 return None
             raise lc.CompareError(cannot)
-        return done.stdout.decode("utf-8").strip().rstrip("/") or "/"
+        return done.stdout.decode("utf-8").strip() or None
     raise lc.CompareError(cannot)
+
+
+def pick_folder(title, start):
+    """Shows the folder dialog of this computer. The chosen folder, or None when the person cancels."""
+    title, start = str(title)[:200], str(start)
+    start = start if start and Path(start).is_dir() else ""
+    settings = [("Description", powershell_text(title)), ("ShowNewFolderButton", "$true")]
+    mac = f"POSIX path of (choose folder with prompt {applescript_text(title)}"
+    if start:
+        settings.append(("SelectedPath", powershell_text(start)))
+        mac += f" default location (POSIX file {applescript_text(start)})"
+    path = ask_this_pc(windows_dialog_script("FolderBrowserDialog", settings, "SelectedPath"), mac + ")",
+                       "这台电脑弹不出选择文件夹的窗口。请把文件夹的路径复制下来，粘贴到输入框里。")
+    return path.rstrip("/") or "/" if path and sys.platform == "darwin" else path
+
+
+def pick_video(title, start):
+    """Shows the open-file dialog of this computer for one video. The chosen file, or None when the person cancels."""
+    title, start = str(title)[:200], str(start)
+    start = start if start and Path(start).is_dir() else ""
+    patterns = ";".join(f"*{suffix}" for suffix in sorted(VIDEO_TYPES))
+    settings = [("Title", powershell_text(title)), ("Filter", powershell_text(f"视频|{patterns}"))]
+    kinds = ", ".join(applescript_text(kind) for kind in ["public.movie", *sorted(s[1:] for s in VIDEO_TYPES)])
+    mac = f"POSIX path of (choose file with prompt {applescript_text(title)} of type {{{kinds}}}"
+    if start:
+        settings.append(("InitialDirectory", powershell_text(start)))
+        mac += f" default location (POSIX file {applescript_text(start)})"
+    return ask_this_pc(windows_dialog_script("OpenFileDialog", settings, "FileName"), mac + ")",
+                       "这台电脑弹不出选择文件的窗口。请重新启动显示板比对工具后再试。")
 
 
 def open_on_this_pc(path):
@@ -766,8 +943,9 @@ class Context:
 class Handler(BaseHTTPRequestHandler):
     server_version = f"LedCompare/{lc.VERSION}"
     posts = {"/api/compare": compare_request, "/api/templates": template_request, "/api/watch": watch_request,
-             "/api/pick-folder": pick_request, "/api/open": open_request}
-    this_pc_only = {"/api/watch", "/api/pick-folder", "/api/open"}
+             "/api/pick-folder": pick_request, "/api/pick-file": pick_file_request, "/api/standard": standard_request,
+             "/api/open": open_request}
+    this_pc_only = {"/api/watch", "/api/pick-folder", "/api/pick-file", "/api/standard", "/api/open"}
 
     def log_message(self, fmt, *args):
         log.debug(fmt, *args)
@@ -838,6 +1016,14 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/templates/") and path.endswith(".preview.png"):
             target = (self.ctx.templates / path[len("/templates/"):]).resolve()
             if target.parent != self.ctx.templates.resolve():
+                return self.send_json({"ok": False, "error": "没有这个文件"}, 404)
+            return self.send_path(target)
+        if path.startswith("/standards/") and path.endswith(".png"):
+            if not self.from_this_pc():
+                return
+            standards = (self.ctx.templates.parent / "standards").resolve()
+            target = (standards / path[len("/standards/"):]).resolve()
+            if not target.is_relative_to(standards):
                 return self.send_json({"ok": False, "error": "没有这个文件"}, 404)
             return self.send_path(target)
         if path.startswith("/results/"):
@@ -964,7 +1150,7 @@ def serve(args):
     results = Path(args.results) if args.results else (home / "结果" if home else Path("results"))
     inbox = home / "待测视频" if home else Path("待测")
     defaults = {"inbox": str(inbox.resolve()), "outbox": str(results.resolve()), "template": default_template(templates),
-                "ref_board": 1, "boards": None, "running": False}
+                "running": False}
     watcher = Watcher(load_settings(base / "settings.json", defaults), templates, save_to=base / "settings.json")
     for folder in (watcher.settings["inbox"], watcher.settings["outbox"]):
         with contextlib.suppress(OSError):  # the watcher reports a folder it cannot use once it runs
@@ -999,12 +1185,15 @@ def watch(args):
         raise lc.CompareError("--test-board 要写 all 或板号")
     inbox.mkdir(parents=True, exist_ok=True)
     outbox.mkdir(parents=True, exist_ok=True)
+    ref_board = whole_number(args.ref_board, 1, "标准板的号码")
+    boards = None if args.boards is None else whole_number(args.boards, 2, "板数")
+    if boards and ref_board > boards:
+        raise lc.CompareError(f"标准板是 {ref_board} 号，板数至少要有 {ref_board} 块")
     settings = checked_settings({"inbox": str(inbox.resolve()), "outbox": str(outbox.resolve()), "template": panel.stem,
-                                 "ref_board": 1, "boards": None, "running": True},
-                                {"ref_board": args.ref_board, "boards": args.boards}, panel.parent)
+                                 "running": True}, {}, panel.parent)
     watcher = Watcher(settings, panel.parent, opts=lc.settings(**{k: getattr(args, k) for k in lc.DEFAULTS}),
-                      fixed_ref=lc.parse_spec(args.ref) if args.ref else None, test_board=args.test_board,
-                      interval=args.interval)
+                      fixed_ref=lc.parse_spec(args.ref) if args.ref else None, ref_board=None if args.ref else ref_board,
+                      test_board=args.test_board, expected=boards, interval=args.interval)
     log.info("正在监视 %s。新视频放进去就会比对，结果在 %s。关掉这个窗口就停止。", inbox, outbox)
     try:
         watcher.loop()
@@ -1021,15 +1210,18 @@ def api_page():
         ("found / expected", "画面里找到的板数、应有的板数"), ("error", "板数不对等整体问题，没有时为 null"),
         ("text", "结果.txt 的内容"), ("excel", "结果.xlsx 的路径"), ("report / picture", "总报告和 编号.png 的路径")))
     watch_rows = "".join(f"<tr><td><code>{html.escape(k)}</code></td><td>{v}</td></tr>" for k, v in (
-        ("settings", "inbox 视频文件夹，outbox 结果文件夹，template 模板名，ref_board 标准板是每段视频里的几号板，"
-                     "boards 每段视频应有几块板（含标准板，null 不检查），running 是否在自动比对"),
-        ("state / message", "stopped 已停止，waiting 正在等待新视频，working 正在比对，error 设置有问题；message 是给人看的中文"),
+        ("settings", "inbox 视频文件夹，outbox 结果文件夹，template 模板名，running 是否在自动比对"),
+        ("standard", "这个模板的标准视频：video 视频名，boards 里面有几块板，board 标准板的号码（还没选时为 null），"
+                     "picture_url 编号图；还没有标准视频时为 null"),
+        ("state / message", "stopped 已停止，waiting 正在等待新视频，working 正在比对，setup 模板还没有标准视频或还没选标准板"
+                            "（视频先等着），error 设置有问题；message 是给人看的中文"),
         ("current / waiting", "正在比对的视频名；视频文件夹里还没比对的视频段数"),
+        ("progress", "正在比对的视频比完了多少，0 到 1；没有在比对时为 null"),
         ("summary_pending", "true：当日汇总.xlsx 正被 Excel 打开，关掉后自动更新"),
         ("today", "date 日期，videos 视频段数，boards 被测板块数，pass / warn / fail / error 各种结果的板数"
-                  "（error 也算上整段比对不了的视频）"),
+                  "（error 也算上整段比对不了的视频），videos_failed 整段比对不了的视频段数"),
         ("runs", "今天的每段视频，新的在前：id、time 时间、video 视频名、folder 结果文件夹里的位置、verdict、counts、"
-                 "found、expected、seconds、error、boards（n、verdict、verdict_text、reasons、report_url）、"
+                 "found、expected、ref 标准、seconds、error、boards（n、verdict、verdict_text、reasons、report_url）、"
                  "report_url、excel_url、picture_url、zip_url、text"),
         ("partial", "加 ?after=上次最新一段的 id 时只返回更新的视频，这时为 true")))
     return f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -1081,14 +1273,20 @@ Excel 开着这个表时更新不了，关掉后会自动补上。</p>
 <h2>自动比对：/api/watch</h2>
 <p>把视频放进视频文件夹，就会按放进去的先后一段一段比对。比完的视频移到 <code>视频文件夹\\已比对\\日期</code>，
 比对不了的移到 <code>视频文件夹\\出错\\日期</code>，它的结果文件夹里有 error.json 写着原因。
+每段视频里的每一块板都和模板的标准视频里的标准板比。模板还没有标准视频时，视频在视频文件夹里等着。
+标准视频要和被测视频用同一台相机、同样的灯光和位置录。
 设置存在 templates 旁边的 settings.json，改了以后从下一段视频开始用。自动比对开着时关掉程序，下次启动会接着比对。</p>
 <p><code>GET /api/watch</code> 返回状态：</p>
 <table>{watch_rows}</table>
-<p><code>POST /api/watch</code> 改设置，只写要改的项，例如 <code>{{"boards": 12}}</code>，开始和停止用
+<p><code>POST /api/watch</code> 改设置，只写要改的项，例如 <code>{{"template": "默认"}}</code>，开始和停止用
 <code>{{"running": true}}</code>、<code>{{"running": false}}</code>。返回和 GET 一样；设置不对时返回
 <code>{{"ok": false, "error": "原因"}}</code>。</p>
 <p><code>POST /api/pick-folder</code> <code>{{"title": "选择视频文件夹", "start": "D:\\\\待测视频"}}</code>：在这台电脑上弹出选择文件夹的窗口，
-返回 <code>{{"ok": true, "path": "D:\\\\待测视频"}}</code>，取消时 path 是 null。</p>
+返回 <code>{{"ok": true, "path": "D:\\\\待测视频"}}</code>，取消时 path 是 null。
+<code>POST /api/pick-file</code> <code>{{"title": "选择标准视频"}}</code> 一样，弹出的是选择视频的窗口。</p>
+<p><code>POST /api/standard</code> <code>{{"video": "D:\\\\录像\\\\标准.mp4"}}</code>：把这段视频存成当前模板的标准视频
+（拷到 templates 旁边的 standards 文件夹，原来的视频可以删掉），找出里面的板并画出编号图。只有一块板时它就是标准板；
+有几块板时再用 <code>{{"board": 3}}</code> 选标准板。可以加 <code>"template"</code> 给别的模板设。返回和 GET /api/watch 一样。</p>
 <p><code>POST /api/open</code> <code>{{"path": "2026-12-10/当日汇总.xlsx"}}</code>：在这台电脑上打开结果文件夹或视频文件夹里的文件或文件夹，
 不是完整路径时从结果文件夹算起。</p>
 <p>这几个接口只有这台电脑上的程序能调用，局域网里的其他电脑不行。</p>
