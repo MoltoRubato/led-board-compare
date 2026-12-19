@@ -193,7 +193,7 @@ h2 { margin-bottom: 16px; }
                 transition: stroke-width 150ms ease-out, opacity 150ms ease-out; }
 .over .k-fail { stroke: var(--fail-fill); }
 .over .k-warn { stroke: var(--warn-fill); }
-.over polygon.hl { stroke-width: 4px; }
+.over polygon.hl, .over polygon.picked { stroke-width: 4px; }
 .over .k-pick { fill: transparent; pointer-events: all; cursor: pointer; }
 .over .k-pick.hl, .over .k-pick.picked { stroke: var(--accent); }
 .has-hl .over polygon:not(.hl) { opacity: 0.4; }
@@ -212,9 +212,16 @@ h2 { margin-bottom: 16px; }
 .form .error { margin: -4px 0 0; }
 .form > .seg { justify-self: start; }
 .field.path { flex: 1 1 20em; width: auto; min-width: 0; }
+.standard-drop { flex: 1; align-items: flex-start; font: inherit; color: inherit; background: none; text-align: start; }
+.standard-drop:disabled { opacity: 0.45; cursor: default; }
+.drop.standard-drop.done span { color: var(--muted); }
 .standard-name { overflow-wrap: anywhere; }
 .standard-picture { max-width: min(100%, 420px); }
 .standard-picture img { max-height: 60vh; }
+.form > .label.beside-tall { align-self: start; }  /* beside the first line of a tall control */
+.form .mark canvas { margin: 0; }
+.form .mark-head { flex-wrap: wrap; }
+.form .mark-head label { min-width: 14em; white-space: nowrap; }
 
 /* 单次比对 */
 .step { padding: 32px 0 0; }
@@ -223,12 +230,16 @@ h2 { margin-bottom: 16px; }
 .drop { display: flex; flex-direction: column; justify-content: center; min-height: 64px; padding: 12px 16px;
         border: 1px dashed var(--control); border-radius: 8px; cursor: pointer;
         transition: border-color 150ms ease-out, background-color 150ms ease-out; }
-.drop.over { border-color: var(--accent); background: var(--accent-tint); }
-@media (hover: hover) and (pointer: fine) { .drop:hover { border-color: var(--accent); background: var(--hover); } }
+.drop.drag-over { border-color: var(--accent); background: var(--accent-tint); }
+/* The box alone takes the pointer: crossing its text would fire dragleave and make the highlight flicker. */
+.drop > * { pointer-events: none; }
+@media (hover: hover) and (pointer: fine) { .drop:hover:not(:disabled) { border-color: var(--accent); background: var(--hover); } }
 .drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .drop span { color: var(--muted); word-break: break-all; }
 .drop.done { border-style: solid; }
 .drop.done span { color: var(--ink); }
+.choose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 12px; }
+.source-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0 0 12px; }
 .marks { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 .mark { margin: 0; }
 .mark-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
@@ -237,6 +248,7 @@ h2 { margin-bottom: 16px; }
 .mark canvas { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto; border-radius: 4px; cursor: crosshair;
                background: var(--image-bg); touch-action: manipulation; }
 .hint { margin: 0 0 12px; font-weight: 600; }
+.mark-head .hint { margin: 0; }
 .hint i { font-style: normal; }
 .hint .std { color: var(--mark-std); } .hint .test { color: var(--mark-test); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
@@ -311,6 +323,7 @@ h2 { margin-bottom: 16px; }
   .form .full { grid-column: 1; }
   .form .error { margin: 0; }
   .field.path { flex-basis: 0; } /* keeps 选择 and 打开 beside their own folder */
+  .form .mark-head label { justify-content: flex-start; }
 }
 /* Column heads do not fit a phone: the time and name take the first line, the boards the second, each with its word.
    The second line is one line of text, so a long list ends in … like on a wide screen. */
@@ -394,28 +407,41 @@ h2 { margin-bottom: 16px; }
         </div>
       </section>
 
-      <section class="form-section" aria-labelledby="set-type">
-        <div class="section-head"><h2 id="set-type">板型</h2><span class="saved" role="status"></span></div>
+      <section class="form-section" id="standard" aria-labelledby="set-type">
+        <div class="section-head"><h2 id="set-type">模板</h2><span class="saved" role="status"></span></div>
         <div class="form">
-          <label class="label" for="template">模板</label>
-          <div class="ctl">
+          <label class="label" for="template" data-view="pick">模板</label>
+          <div class="ctl" data-view="pick">
             <span class="select"><select class="field" id="template" data-key="template" aria-describedby="template-error"></select><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></span>
             <button type="button" class="btn" id="new-template">新建模板</button>
           </div>
-          <p class="error full" id="template-error" hidden></p>
-        </div>
-      </section>
-
-      <section class="form-section" id="standard" aria-labelledby="set-standard">
-        <div class="section-head"><h2 id="set-standard">标准</h2><span class="saved" role="status"></span></div>
-        <div class="form">
+          <label class="label" for="draft-name" data-view="new" hidden>模板名</label>
+          <div class="ctl" data-view="new" hidden>
+            <input type="text" class="field" id="draft-name" maxlength="40" placeholder="例如 板子型号" spellcheck="false" autocomplete="off" aria-describedby="template-error">
+          </div>
+          <p class="error full" id="template-error" role="alert" hidden></p>
           <span class="label" id="standard-label">标准视频</span>
           <div class="ctl" role="group" aria-labelledby="standard-label">
-            <span class="standard-name" id="standard-name"></span>
-            <button type="button" class="btn" id="pick-standard">选择标准视频</button>
+            <button type="button" class="drop standard-drop" id="pick-standard">
+              <b class="standard-name" id="standard-name" hidden></b><span data-hint>选择或拖入视频</span></button>
           </div>
           <p class="full muted">用同一台相机、同样的灯光和位置录。</p>
           <p class="error full" id="standard-error" role="alert" hidden></p>
+          <span class="label beside-tall" id="screen-label" hidden>显示屏</span>
+          <div id="draft-mark" role="group" aria-labelledby="screen-label" hidden>
+            <figure class="mark">
+              <div class="mark-head"><p class="hint" id="draft-hint" aria-live="polite"></p><label>换一帧 <input type="range" id="draft-frame" min="0" value="0" aria-label="选择画面"></label></div>
+              <canvas id="draft-canvas" width="16" height="9" aria-label="点显示屏的四个角"></canvas>
+            </figure>
+            <div class="actions">
+              <button type="button" class="btn" id="draft-undo">撤销</button>
+              <button type="button" class="btn" id="draft-clear">重标</button>
+            </div>
+          </div>
+          <div class="full actions" data-view="new" hidden>
+            <button type="button" class="btn primary" id="draft-save" disabled>保存模板</button>
+            <button type="button" class="btn" id="draft-cancel">取消</button>
+          </div>
           <span class="label" id="board-label" hidden>标准板</span>
           <div class="seg" id="board-picker" role="radiogroup" aria-labelledby="board-label" hidden></div>
           <a class="picture standard-picture full" id="standard-picture" target="_blank" rel="noopener" hidden><img alt="标准视频里每块板的编号"></a>
@@ -432,6 +458,14 @@ h2 { margin-bottom: 16px; }
           <button type="button" role="radio" aria-checked="true" data-mode="one">一段视频</button>
           <button type="button" role="radio" aria-checked="false" tabindex="-1" data-mode="two">两段视频</button>
         </div>
+        <div class="choose" id="choose-standard" hidden>
+          <label class="inline">模板 <span class="select"><select class="field" id="single-template"></select><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></span></label>
+          <div class="seg" id="source" role="radiogroup" aria-label="标准">
+            <button type="button" role="radio" aria-checked="true" data-source="saved">设置里的标准</button>
+            <button type="button" role="radio" aria-checked="false" tabindex="-1" data-source="video">标准板在这段视频里</button>
+          </div>
+        </div>
+        <p class="source-note muted" id="source-note" hidden><span></span><button type="button" class="link" id="single-settings" hidden>去设置</button></p>
         <div class="drops">
           <label class="drop" data-role="ref"><input type="file" accept="video/*,.mp4,.mov,.webm,.m4v" class="vh">
             <b hidden>标准视频</b><span data-name>选择或拖入视频</span></label>
@@ -450,10 +484,12 @@ h2 { margin-bottom: 16px; }
           <button type="button" class="btn" id="undo">撤销</button>
           <button type="button" class="btn" id="clear">重标</button>
         </div>
-        <div class="actions" id="save-box" hidden>
-          <label class="inline">模板名 <input type="text" class="field" id="template-name" value="默认" maxlength="40"></label>
-        </div>
-        <p class="note" id="save-note" aria-live="polite" hidden></p>
+      </section>
+
+      <section class="step" id="step-board" hidden>
+        <h2>2. 选标准板</h2>
+        <div class="seg" id="single-board" role="radiogroup" aria-label="标准板"></div>
+        <div class="picture standard-picture" id="single-picture"><img alt="这段视频里每块板的编号"></div>
       </section>
 
       <section class="step run-step" id="step-run" hidden>
@@ -1813,11 +1849,11 @@ async function chooseFile(role, file) {
   if (!file) return;
   showError('');
   const drop = $(`.drop[data-role=${role}]`);
-  if (engine.on && role === 'test') {
+  if (engine.on) {  // the engine reads the video itself: only its boards are needed here, to choose a standard board
     state.files.test = file; state.names.test = file.name;
     $('[data-name]', drop).textContent = file.name;
     drop.classList.add('done');
-    renderMarks();
+    findBoards();
     return;
   }
   $('[data-name]', drop).textContent = '正在打开…';
@@ -1840,29 +1876,55 @@ async function chooseFile(role, file) {
 }
 
 function neededRoles() { return state.mode === 'one' ? ['ref'] : ['ref', 'test']; }
-// With the engine, only the standard board is marked: the engine finds every other board itself.
-function markRoles() { return engine.on ? ['ref'] : neededRoles(); }
-function haveVideos() { return markRoles().every((r) => state.videos[r]) && neededRoles().every((r) => state.files[r]); }
+function haveVideos() { return neededRoles().every((r) => state.videos[r]); }
 
 function marksDone() {
-  return haveVideos() && state.points.ref.length === 4 && (engine.on || state.points.test.length === 4);
+  return haveVideos() && state.points.ref.length === 4 && state.points.test.length === 4;
 }
 
+const cornersHint = (n, where) => (n < 4 ? `<i class='std'>点${where}显示屏的四个角</i>（还差 ${4 - n} 个）` : '标好了');
+
 function hintText() {
-  const one = state.mode === 'one', r = state.points.ref.length, t = state.points.test.length;
-  if (r < 4) return `<i class='std'>点${one || engine.on ? '标准板' : '左边标准视频里'}显示屏的四个角</i>（还差 ${4 - r} 个）`;
-  if (!engine.on && t < 4) return `<i class='test'>再点${one ? '被测板' : '右边被测视频里'}显示屏的四个角</i>（还差 ${4 - t} 个）`;
+  const one = state.mode === 'one', t = state.points.test.length;
+  if (state.points.ref.length < 4) return cornersHint(state.points.ref.length, one ? '标准板' : '左边标准视频里');
+  if (t < 4) return `<i class='test'>再点${one ? '被测板' : '右边被测视频里'}显示屏的四个角</i>（还差 ${4 - t} 个）`;
   return '标好了';
 }
 
+// Where a click on a marking canvas lands, in the pixels of the frame it shows.
+function canvasPoint(canvas, e) {
+  const rect = canvas.getBoundingClientRect();
+  return [(e.clientX - rect.left) * canvas.width / rect.width, (e.clientY - rect.top) * canvas.height / rect.height];
+}
+
+// The corners tapped on a marking canvas: dots, then the display's outline with its name once all four are there.
+function drawCorners(canvas, pts, colour, name) {
+  if (!pts.length) return;
+  const ctx = canvas.getContext('2d'), scale = canvas.width / Math.max(canvas.getBoundingClientRect().width, 1);
+  const shape = pts.length === 4 ? orderCorners(pts) : pts;
+  ctx.lineWidth = 3 * scale; ctx.strokeStyle = colour; ctx.fillStyle = colour;
+  ctx.beginPath();
+  shape.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  if (pts.length === 4) ctx.closePath();
+  ctx.stroke();
+  pts.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 6 * scale, 0, 2 * Math.PI); ctx.fill(); });
+  if (pts.length === 4) {
+    const top = shape.reduce((a, b) => (a[1] < b[1] ? a : b));
+    ctx.font = `bold ${Math.round(18 * scale)}px sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 4 * scale; ctx.strokeStyle = '#000'; ctx.strokeText(name, top[0], top[1] - 8 * scale);
+    ctx.fillText(name, top[0], top[1] - 8 * scale);
+  }
+}
+
 function renderMarks() {
+  if (engine.on) return renderSingle();
   const ready = haveVideos();
   $('#step-mark').hidden = !ready;
   $('#step-run').hidden = !ready;
   const box = $('#marks');
   box.textContent = '';
   if (!ready) return;
-  for (const role of markRoles()) {
+  for (const role of neededRoles()) {
     const v = state.videos[role];
     const fig = document.createElement('figure');
     fig.className = 'mark';
@@ -1878,12 +1940,10 @@ function renderMarks() {
     });
     canvas.addEventListener('click', (e) => {
       if (state.running) return;
-      const rect = canvas.getBoundingClientRect();
-      const pt = [(e.clientX - rect.left) * canvas.width / rect.width, (e.clientY - rect.top) * canvas.height / rect.height];
+      const pt = canvasPoint(canvas, e);
       const target = state.mode === 'one' ? (state.points.ref.length < 4 ? 'ref' : 'test') : role;
       if (state.mode === 'two' && state.points[role].length >= 4) return;
       if (state.mode === 'one' && state.points.test.length >= 4) return;
-      if (engine.on && state.points.ref.length >= 4) return;
       state.points[target].push(pt);
       drawMark(role, canvas, false);
       updateHint();
@@ -1912,47 +1972,31 @@ async function drawMarkNow(role, canvas, refresh) {
     frameCache[role] = { k: state.frame[role], canvas: c };
   }
   ctx.drawImage(frameCache[role].canvas, 0, 0);
-  const scale = canvas.width / Math.max(canvas.getBoundingClientRect().width, 1);
   const groups = state.mode === 'one' ? [['ref', '标准'], ['test', '被测']] : [[role, role === 'ref' ? '标准' : '被测']];
-  for (const [key, name] of groups) {
-    const pts = state.points[key], colour = key === 'ref' ? '#f0b400' : '#2f80ed';
-    if (!pts.length) continue;
-    const shape = pts.length === 4 ? orderCorners(pts) : pts;
-    ctx.lineWidth = 3 * scale; ctx.strokeStyle = colour; ctx.fillStyle = colour;
-    ctx.beginPath();
-    shape.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
-    if (pts.length === 4) ctx.closePath();
-    ctx.stroke();
-    pts.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x, y, 6 * scale, 0, 2 * Math.PI); ctx.fill(); });
-    if (pts.length === 4) {
-      const top = shape.reduce((a, b) => (a[1] < b[1] ? a : b));
-      ctx.font = `bold ${Math.round(18 * scale)}px sans-serif`; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-      ctx.lineWidth = 4 * scale; ctx.strokeStyle = '#000'; ctx.strokeText(name, top[0], top[1] - 8 * scale);
-      ctx.fillText(name, top[0], top[1] - 8 * scale);
-    }
-  }
+  for (const [key, name] of groups) drawCorners(canvas, state.points[key], key === 'ref' ? '#f0b400' : '#2f80ed', name);
 }
 
 function updateHint() {
-  $('#hint').innerHTML = hintText();
-  $('#start').disabled = !marksDone() || state.running || engine.busy;
+  if (!engine.on) $('#hint').innerHTML = hintText();
+  $('#start').disabled = !(engine.on ? singleReady() : marksDone()) || state.running || engine.busy;
 }
 
+// A hidden canvas has no size, so its marks were drawn for none.
 function redrawAll() {
-  document.querySelectorAll('#marks canvas').forEach((c, i) => drawMark(markRoles()[state.mode === 'one' ? 0 : i], c, false));
+  document.querySelectorAll('#marks canvas').forEach((c, i) => drawMark(neededRoles()[i], c, false));
+  drawDraft();
 }
 
 function lock(on) {
   state.running = on;
-  $('#step-video').classList.toggle('locked', on);
-  $('#step-mark').classList.toggle('locked', on);
+  for (const step of ['#step-video', '#step-mark', '#step-board']) $(step).classList.toggle('locked', on);
   $('#cancel').hidden = !on || engine.on;
   $('#progress').hidden = !on;
   updateHint();
 }
 
 async function start() {
-  if (!marksDone() || state.running) return;
+  if (!(engine.on ? singleReady() : marksDone()) || state.running) return;
   state.cancel = false;
   lock(true);
   await drawing;
@@ -2014,7 +2058,9 @@ async function download() {
 // Opened from the local engine (start.bat), the page lets the engine do the work: it is faster, finds every
 // board by itself, and takes one video after another.
 // `local`: this computer's own browser, which may also use the automatic comparison.
-const engine = { on: false, local: false, uploads: new WeakMap(), standard: null, expected: null, queue: [], busy: false };
+// `standards`: the standard video of each template, as GET /api/templates lists them.
+const engine = { on: false, local: false, uploads: new WeakMap(), standard: null, expected: null, queue: [], busy: false,
+                 standards: {} };
 const LOST = '连不上本机程序。请确认“显示板比对工具”窗口还开着。';
 
 async function findEngine() {
@@ -2024,9 +2070,11 @@ async function findEngine() {
   } catch {
     engine.on = false;
   }
-  $('#save-box').hidden = !engine.on;
-  renderMarks();
-  if (engine.on) await setUpAuto();
+  if (!engine.on) return;
+  $('#mode').hidden = $('.drop[data-role=ref]').hidden = true;
+  $('.drop[data-role=test]').hidden = false;
+  await loadTemplates();
+  await setUpAuto();
 }
 
 async function api(path, body) {
@@ -2077,43 +2125,94 @@ async function upload(file) {
   return data.path;
 }
 
-// The corners marked for `role`, on the frame shown for the video `video`.
-const markOf = (role, video) => ({ time: (state.frame[video] + 0.5) / state.videos[video].fps, quad: orderCorners(state.points[role]) });
-
-// One video: the standard board is in every video, where it was marked. Two videos: one standard video for all.
-function standardFor(video) {
-  const s = engine.standard;
-  if (state.mode === 'two' || video === s.video) return { ref: s.video, ref_mark: s.mark };
-  return { ref: video, ref_mark: { frame: 0, quad: s.mark.quad } };
-}
-
-const compareBoards = (video) => api('/api/compare', { template: engine.standard.name, ...standardFor(video),
-                                                        test: `${video}#all`, boards: engine.expected });
+// Every board of a video is compared with the standard chosen at 开始比对: the template's saved standard, which the
+// engine looks up itself, or the board with the same number in each video.
+const compareBoards = (video) => api('/api/compare', { template: engine.standard.template, test: `${video}#all`,
+  ...(engine.standard.board ? { ref: `${video}#${engine.standard.board}` } : {}), boards: engine.expected });
 
 async function engineCompare(progress) {
   progress('正在上传视频', 0.05);
-  const video = await upload(state.files.ref);
-  const first = state.mode === 'one' ? video : await upload(state.files.test);
-  progress('正在保存标准板', 0.15);
-  const name = $('#template-name').value.trim() || '默认', mark = markOf('ref', 'ref');
-  const saved = await api('/api/templates', { name, video, ...mark });
-  engine.standard = { name, video, mark };
+  const video = await upload(state.files.test);
+  engine.standard = { template: single.template, board: single.source === 'video' ? single.board : null };
   engine.expected = null;
-  showSaved(saved);
   progress('正在比对', 0.3);
-  const result = await compareBoards(first);
+  const result = await compareBoards(video);
   engine.expected = result.found;
   return result;
 }
 
-function showSaved(r) {
-  const note = $('#save-note');
-  note.hidden = false;
-  note.textContent = `已存为模板“${r.name}”`;
-  if (engine.local) loadTemplates();
-  const link = document.createElement('a');
-  link.href = '/api'; link.target = '_blank'; link.textContent = '接口说明';
-  note.append(' ', link);
+// ----------------------------------------------------------------------- 单次比对 with the engine
+// A template, where its standard board is, and the video. `source` is 'saved', the standard video of the template
+// in 设置, or 'video', a board of the video itself. `found` holds the boards of that video to choose from.
+// `own`: the person chose the template here, so it no longer follows 设置.
+const single = { template: '', own: false, source: 'saved', found: null, board: 1, serial: 0 };
+
+const boardsFound = () => !!single.found && single.found.template === single.template && single.found.file === state.files.test;
+
+function singleReady() {
+  if (!single.template || !state.files.test) return false;
+  if (single.source === 'video') return boardsFound();
+  const std = engine.standards[single.template];
+  return !!(std && std.board);
+}
+
+function renderSingle() {
+  const has = watch.templates.length > 0, std = engine.standards[single.template], saved = single.source === 'saved';
+  $('#choose-standard').hidden = $('.drops').hidden = !has;
+  let note = '';
+  if (!has) note = '还没有模板';
+  else if (saved) note = !std ? '这个模板还没有标准视频' : std.board ? `标准视频 ${std.video}${std.boards > 1 ? `，${std.board}号板` : ''}` : '还没选标准视频里哪块是标准板';
+  $('#source-note').hidden = !note;
+  $('span', $('#source-note')).textContent = note;
+  $('#single-settings').hidden = !engine.local || !(!has || (saved && !(std && std.board)));
+  $('#step-board').hidden = saved || !boardsFound();
+  $('#step-run').hidden = !has || !state.files.test;
+  updateHint();
+}
+
+// The boards of the chosen video, numbered as the comparison numbers them, to choose the standard board from.
+async function findBoards() {
+  const file = state.files.test, template = single.template;
+  if (single.source !== 'video' || !file || !template || boardsFound()) return renderSingle();
+  const serial = ++single.serial, name = $('.drop[data-role=test] [data-name]');
+  single.found = null;
+  renderSingle();
+  showError('');
+  name.textContent = '正在找板…';
+  try {
+    const r = await api('/api/boards', { template, video: await upload(file) });
+    if (serial !== single.serial) return;
+    single.found = { template, file, ...r };
+    single.board = 1;
+    showFound();
+  } catch (err) {
+    if (serial === single.serial) showError(err.message);
+  } finally {
+    if (serial === single.serial) {
+      name.textContent = file.name;
+      renderSingle();
+    }
+  }
+}
+
+// The board buttons of a numbered picture: `count` boards, `chosen` checked.
+const boardButtons = (count, chosen) => Array.from({ length: count }, (_, i) => i + 1).map((n) => `<button type='button'`
+  + ` role='radio' aria-checked='${n === chosen}' tabindex='${n === (chosen || 1) ? 0 : -1}' data-n='${n}' aria-label='${n}号'>${n}</button>`).join('');
+
+function showFound() {
+  const { boards, quads, picture } = single.found, box = $('#single-picture');
+  $('#single-board').innerHTML = boardButtons(boards, single.board);
+  $('img', box).src = picture;
+  $('.over', box)?.remove();
+  highlight($('#step-board'), null);
+  box.insertAdjacentHTML('beforeend', overlay(quads.map((quad, i) => ({ n: i + 1, quad })), () => 'pick'));
+  $(`polygon[data-n='${single.board}']`, box).classList.add('picked');
+}
+
+function chooseSingleBoard(button) {
+  single.board = Number(button.dataset.n);
+  check(button);
+  for (const p of document.querySelectorAll('#single-picture polygon')) p.classList.toggle('picked', p.dataset.n === button.dataset.n);
 }
 
 // ----------------------------------------------------------------------- the table of videos
@@ -2295,18 +2394,17 @@ const singleRun = (result, name) => ({ ...result, video: name });
 
 function showEngineResults(result) {
   const box = $('#results');
-  box.innerHTML = "<h2>3. 比对结果</h2><label class='drop' id='more'>"
+  box.innerHTML = `<h2>${engine.standard.board ? 3 : 2}. 比对结果</h2><label class='drop' id='more'>`
     + "<input type='file' multiple accept='video/*,.mp4,.mov,.webm,.m4v,.avi,.mkv,.3gp' class='vh'>"
     + "<span>选择或拖入下一段视频</span></label>" + runsTable('runs', "aria-label='比对结果'");
   box.hidden = false;
   const more = $('#more'), input = $('input', more);
   input.addEventListener('change', () => { addVideos(input.files); input.value = ''; });
-  more.addEventListener('dragover', (e) => { e.preventDefault(); more.classList.add('over'); });
-  more.addEventListener('dragleave', () => more.classList.remove('over'));
-  more.addEventListener('drop', (e) => { e.preventDefault(); more.classList.remove('over'); addVideos(e.dataTransfer.files); });
+  more.addEventListener('dragover', (e) => { e.preventDefault(); more.classList.add('drag-over'); });
+  more.addEventListener('dragleave', () => more.classList.remove('drag-over'));
+  more.addEventListener('drop', (e) => { e.preventDefault(); more.classList.remove('drag-over'); addVideos(e.dataTransfer.files); });
   engine.queue = [];
-  const name = state.mode === 'one' ? state.names.ref : state.names.test;
-  $('#runs .runs-body').append(arrive(runRow(singleRun(result, name), clock())));
+  $('#runs .runs-body').append(arrive(runRow(singleRun(result, state.names.test), clock())));
   box.scrollIntoView({ behavior: lessMotion() ? 'auto' : 'smooth', block: 'start' });
 }
 
@@ -2361,7 +2459,6 @@ async function setUpAuto() {
   }
   if (!status.ok) return;  // another computer on the network: only the single comparison
   engine.local = true;
-  await loadTemplates();
   $('.tabs').hidden = false;
   for (const tab of tabs) {
     const panel = $(`#${tab.getAttribute('aria-controls')}`);
@@ -2371,7 +2468,7 @@ async function setUpAuto() {
   showWatch(status);
   let saved = null;
   try { saved = localStorage.getItem(TAB_KEY); } catch { /* private mode: start from the default tab */ }
-  selectTab(tabs.some((t) => t.dataset.tab === saved) ? saved : watch.templates.length ? 'auto' : 'single');
+  selectTab(tabs.some((t) => t.dataset.tab === saved) ? saved : watch.templates.length ? 'auto' : 'settings');
   watch.rendered = true;
 }
 
@@ -2386,7 +2483,8 @@ function selectTab(name, focus = false, fade = false) {
       if (on && focus) tab.focus();
     }
     placeInk();
-    if (name === 'single') redrawAll();  // a hidden canvas has no size, so its marks were drawn for none
+    if (name === 'single' && watch.rendered) loadTemplates();  // 设置 may have changed a standard
+    if (name !== 'auto') redrawAll();
     pollWatch();
   };
   if (fade && name !== currentTab() && document.startViewTransition && !lessMotion()) {
@@ -2406,17 +2504,28 @@ function placeInk() {
   ink.style.setProperty('--ink-w', String(tab.offsetWidth / 100));  // the line is 100px wide before it is scaled
 }
 
+// The templates in both selects. 单次比对 starts from the template of 设置, until the person chooses another one there.
 async function loadTemplates() {
+  let list;
   try {
-    watch.templates = (await (await fetch('/api/templates', { cache: 'no-store' })).json()).templates || [];
+    list = await (await fetch('/api/templates', { cache: 'no-store' })).json();
   } catch {
     return;
   }
-  const select = $('#template');
-  select.innerHTML = watch.templates.length
+  watch.templates = list.templates || [];
+  engine.standards = list.standards || {};
+  const options = watch.templates.length
     ? watch.templates.map((t) => `<option>${esc(t)}</option>`).join('') : "<option value=''>还没有模板</option>";
-  select.disabled = !watch.templates.length;
-  if (watch.settings) select.value = watch.settings.template || '';
+  for (const select of [$('#template'), $('#single-template')]) {
+    select.innerHTML = options;
+    select.disabled = !watch.templates.length;
+  }
+  const current = (watch.settings ? watch.settings.template : list.current) || '';
+  $('#template').value = current;
+  const was = single.template;
+  if (!single.own || !watch.templates.includes(single.template)) single.template = current;
+  $('#single-template').value = single.template;
+  if (single.template !== was) findBoards(); else renderSingle();
 }
 
 async function pollWatch() {
@@ -2476,20 +2585,18 @@ function showSettings(settings) {
 // The standard video of the template: its name, its numbered picture and, with several boards, which one is the standard.
 function showStandard(std, template) {
   watch.standard = std;
+  if (draft) return;  // a new template keeps its own video and marks until it is saved or cancelled
   const key = JSON.stringify([template, std]);
   if (key === watch.standardKey) return;  // drawn again only when it changes, so the picker keeps its focus
   watch.standardKey = key;
   const name = $('#standard-name');
-  name.textContent = std ? std.video : '还没有';
-  name.classList.toggle('muted', !std);
+  name.textContent = std ? std.video : '';
+  name.hidden = !std;
+  $('#pick-standard').classList.toggle('done', !!std);
   $('#pick-standard').disabled = !template;
   const several = !!std && std.boards > 1, picker = $('#board-picker');
   $('#board-label').hidden = picker.hidden = !several;
-  if (several) {
-    picker.innerHTML = Array.from({ length: std.boards }, (_, i) => i + 1).map((n) => `<button type='button' role='radio'`
-      + ` aria-checked='${n === std.board}' tabindex='${n === (std.board || 1) ? 0 : -1}' data-n='${n}'`
-      + ` aria-label='${n}号'>${n}</button>`).join('');
-  }
+  if (several) picker.innerHTML = boardButtons(std.boards, std.board);
   // With several boards, a board on the picture is also a way to choose it. The buttons above are the keyboard way.
   const picture = $('#standard-picture');
   picture.hidden = !std;
@@ -2516,22 +2623,31 @@ function settingSaved(el) {
   watch.savedTimers.set(note, setTimeout(() => { note.textContent = ''; }, 3000));
 }
 
-async function pickStandard(button) {
-  const label = button.textContent;
-  button.disabled = true;
+// Sets the standard video from `findVideo`: the Windows file window on a click, or an upload on a drop.
+// For a new template, the video only shows a frame to mark until the template is saved.
+async function setStandardVideo(drop, findVideo) {
+  const hint = $('[data-hint]', drop), forDraft = draft;
+  drop.disabled = true;
   standardError('');
   try {
-    const picked = await api('/api/pick-file', { title: '选择标准视频' });
-    if (!picked.path) return;
-    button.textContent = '正在读取视频…';
-    showWatch(await api('/api/standard', { video: picked.path }));
-    settingSaved(button);
+    const video = await findVideo(hint);
+    if (!video || forDraft !== draft) return;
+    hint.textContent = '正在读取视频…';
+    if (draft) {
+      await showDraftFrame(video);
+      $('#standard-name').textContent = video.split(/[\\/]/).pop();
+      $('#standard-name').hidden = false;
+      drop.classList.add('done');
+      return;
+    }
+    showWatch(await api('/api/standard', { video }));
+    settingSaved(drop);
     if (watch.standard && watch.standard.boards > 1) $('#board-picker [tabindex="0"]').focus();
   } catch (err) {
     standardError(err.message);
   } finally {
-    button.disabled = false;
-    button.textContent = label;
+    drop.disabled = !draft && !watch.settings.template;
+    hint.textContent = '选择或拖入视频';
   }
 }
 
@@ -2547,6 +2663,109 @@ async function chooseBoard(button) {
     watch.standardKey = '';
     showStandard(watch.standard, watch.settings.template);
   }
+}
+
+// ----------------------------------------------------------------------- a new template, made in 设置
+// The person names it, chooses its standard video and taps the four corners of the standard board's display on one
+// of its frames. Saving makes the template, chooses it, and makes that video its standard. Null while 设置 shows
+// the chosen template. `serial` lets only the frame asked for last take the canvas.
+let draft = null;
+
+function openDraft() {
+  draft = { video: '', frame: 0, image: null, points: [], saving: false, serial: 0 };
+  showDraftView(true);
+  const drop = $('#pick-standard');
+  $('#standard-name').hidden = true;
+  drop.classList.remove('done');
+  drop.disabled = false;
+  $('#board-label').hidden = $('#board-picker').hidden = $('#standard-picture').hidden = true;
+  $('#draft-name').value = watch.templates.length ? '' : '默认';
+  draftError('');
+  standardError('');
+  $('#draft-name').focus();
+}
+
+// Back to the chosen template, which a cancel leaves as it was.
+function closeDraft() {
+  draft = null;
+  showDraftView(false);
+  draftError('');
+  watch.standardKey = '';
+  showStandard(watch.standard, watch.settings.template);
+}
+
+function showDraftView(on) {
+  document.querySelectorAll('#standard [data-view]').forEach((el) => { el.hidden = (el.dataset.view === 'new') !== on; });
+  renderDraft();
+}
+
+function draftError(text) {
+  const el = $('#template-error');
+  el.textContent = text;
+  el.hidden = !text;
+}
+
+function renderDraft() {
+  const marking = !!(draft && draft.image);
+  $('#screen-label').hidden = $('#draft-mark').hidden = !marking;
+  if (!draft) return;
+  $('#draft-hint').innerHTML = cornersHint(draft.points.length, '标准板');
+  $('#draft-save').disabled = draft.points.length < 4 || draft.saving;
+  $('#draft-save').textContent = draft.saving ? '正在保存…' : '保存模板';
+  drawDraft();
+}
+
+function drawDraft() {
+  if (!draft || !draft.image) return;
+  const canvas = $('#draft-canvas');
+  canvas.getContext('2d').drawImage(draft.image, 0, 0);
+  drawCorners(canvas, draft.points, '#f0b400', '标准');
+}
+
+const loadImage = (src) => new Promise((resolve, reject) => {
+  const img = new Image();
+  img.onload = () => resolve(img);
+  img.onerror = () => reject(new Error('画面打不开'));
+  img.src = src;
+});
+
+// A frame of the new template's video to mark: the engine's choice, or the frame `frame` from the slider.
+async function showDraftFrame(video, frame) {
+  const serial = ++draft.serial;
+  const r = await api('/api/frame', frame === undefined ? { video } : { video, frame });
+  const image = await loadImage(r.image);
+  if (!draft || serial !== draft.serial) return;
+  Object.assign(draft, { video, frame: r.frame, image, points: [] });
+  const canvas = $('#draft-canvas'), slider = $('#draft-frame');
+  canvas.width = r.width;
+  canvas.height = r.height;
+  slider.max = String(Math.max(r.frames - 1, 0));
+  slider.value = String(r.frame);
+  renderDraft();
+}
+
+async function saveDraft() {
+  const input = $('#draft-name'), name = input.value.trim();
+  const refuse = (text) => { draftError(text); input.focus(); };
+  if (!name) return refuse('请填写模板名');
+  if (watch.templates.includes(name)) return refuse(`已经有“${name}”了，请换一个名字`);
+  draftError('');
+  const { video, frame, points } = draft;
+  draft.saving = true;
+  renderDraft();
+  try {
+    await api('/api/templates', { name, video, frame, quad: orderCorners(points) });
+    await loadTemplates();
+    showWatch(await api('/api/watch', { template: name }));
+  } catch (err) {
+    draft.saving = false;
+    renderDraft();
+    return draftError(err.message);
+  }
+  closeDraft();
+  settingSaved($('#template'));
+  await setStandardVideo($('#pick-standard'), () => video);
+  if (!(watch.standard && watch.standard.boards > 1)) $('#template').focus();
 }
 
 function fieldError(key, text) {
@@ -2734,7 +2953,7 @@ function highlight(scope, n) {
 
 // The board under the pointer or the focus, as [scope, number], or null.
 function boardAt(target) {
-  const el = target instanceof Element && target.closest('[data-n]'), scope = el && el.closest('.run, #standard');
+  const el = target instanceof Element && target.closest('[data-n]'), scope = el && el.closest('.run, #standard, #step-board');
   return scope ? [scope, el.dataset.n, el] : null;
 }
 
@@ -2758,6 +2977,15 @@ for (const type of ['pointerout', 'focusout']) {
 }
 new ResizeObserver(placeDayLabels).observe($('#day-bar'));
 document.addEventListener('visibilitychange', pollWatch);
+// A file dropped beside a drop box would make the browser leave the page and play the video.
+for (const type of ['dragover', 'drop']) {
+  document.addEventListener(type, (e) => {
+    if (!e.target.closest?.('.drop') && e.dataTransfer?.types.includes('Files')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'none';
+    }
+  });
+}
 document.querySelectorAll('#settings [data-key]').forEach((input) => {
   input.addEventListener('change', () => saveSetting(input));
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSetting(input); });
@@ -2769,13 +2997,47 @@ document.querySelectorAll('[data-open-key]').forEach((b) => b.addEventListener('
   openPath(path, b.closest('.form') ? (text) => fieldError(key, text) : noteAfter(b.closest('.empty')));
 }));
 $('#open-summary').addEventListener('click', (e) => openPath(`${watch.today.date}/当日汇总.xlsx`, noteAfter(e.currentTarget.closest('.today-head'))));
-$('#go-standard').addEventListener('click', () => {
+// 去设置: to the standard of the template, or to 新建模板 when there is none.
+function goToStandard() {
   selectTab('settings');
   const picker = $('#board-picker');
-  (picker.hidden ? $('#pick-standard') : $('[tabindex="0"]', picker)).focus();
+  (!watch.templates.length ? $('#new-template') : picker.hidden ? $('#pick-standard') : $('[tabindex="0"]', picker)).focus();
+}
+$('#go-standard').addEventListener('click', goToStandard);
+$('#single-settings').addEventListener('click', goToStandard);
+$('#new-template').addEventListener('click', openDraft);
+$('#draft-cancel').addEventListener('click', () => { closeDraft(); $('#new-template').focus(); });
+$('#draft-save').addEventListener('click', saveDraft);
+$('#draft-name').addEventListener('input', () => draftError(''));
+$('#draft-frame').addEventListener('change', (e) => {
+  showDraftFrame(draft.video, Number(e.target.value)).catch((err) => standardError(err.message));
 });
-$('#new-template').addEventListener('click', () => selectTab('single', true, true));
-$('#pick-standard').addEventListener('click', (e) => pickStandard(e.currentTarget));
+$('#draft-canvas').addEventListener('click', (e) => {
+  if (!draft || !draft.image || draft.saving || draft.points.length >= 4) return;
+  draft.points.push(canvasPoint(e.currentTarget, e));
+  renderDraft();
+});
+$('#draft-undo').addEventListener('click', () => { draft.points.pop(); renderDraft(); });
+$('#draft-clear').addEventListener('click', () => { draft.points = []; renderDraft(); });
+const standardDrop = $('#pick-standard');
+standardDrop.addEventListener('click', () => setStandardVideo(standardDrop, async () =>
+  (await api('/api/pick-file', { title: '选择标准视频' })).path));
+standardDrop.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  if (!standardDrop.disabled) standardDrop.classList.add('drag-over');
+});
+standardDrop.addEventListener('dragleave', () => standardDrop.classList.remove('drag-over'));
+standardDrop.addEventListener('drop', (e) => {
+  e.preventDefault();
+  standardDrop.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (!file || standardDrop.disabled) return;
+  if (!/^video\//.test(file.type) && !/\.(mp4|mov|m4v|avi|mkv|webm|3gp)$/i.test(file.name)) {
+    standardError(`${file.name} 不是视频。请选择一段视频。`);
+    return;
+  }
+  setStandardVideo(standardDrop, (hint) => { hint.textContent = '正在上传…'; return upload(file); });
+});
 $('#board-picker').addEventListener('click', (e) => {
   const button = e.target.closest('[data-n]');
   if (button && button.getAttribute('aria-checked') !== 'true') chooseBoard(button);
@@ -2791,6 +3053,25 @@ $('#standard-picture').addEventListener('click', (e) => {
   chooseBoard(button);
 });
 radioKeys($('#board-picker'), chooseBoard);
+$('#single-template').addEventListener('change', (e) => {
+  single.template = e.target.value;
+  single.own = true;
+  findBoards();
+});
+const chooseSource = (b) => {
+  if (state.running) return;
+  single.source = b.dataset.source;
+  check(b);
+  findBoards();
+};
+$('#source').addEventListener('click', (e) => { const b = e.target.closest('[data-source]'); if (b) chooseSource(b); });
+radioKeys($('#source'), chooseSource);
+$('#single-board').addEventListener('click', (e) => { const b = e.target.closest('[data-n]'); if (b) chooseSingleBoard(b); });
+radioKeys($('#single-board'), chooseSingleBoard);
+$('#single-picture').addEventListener('click', (e) => {
+  const board = e.target.closest('polygon[data-n]');
+  if (board) chooseSingleBoard($(`#single-board [data-n='${board.dataset.n}']`));
+});
 $('#watch-toggle').addEventListener('click', async (e) => {
   const button = e.currentTarget;
   button.disabled = true;
@@ -2806,12 +3087,12 @@ $('#watch-toggle').addEventListener('click', async (e) => {
 const chooseMode = (b) => !state.running && setMode(b.dataset.mode);
 $('#mode').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) chooseMode(b); });
 radioKeys($('#mode'), chooseMode);
-document.querySelectorAll('.drop').forEach((drop) => {
+document.querySelectorAll('.drops .drop').forEach((drop) => {
   const role = drop.dataset.role, input = $('input', drop);
   input.addEventListener('change', () => chooseFile(role, input.files[0]));
-  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
-  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); chooseFile(role, e.dataTransfer.files[0]); });
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('drag-over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('drag-over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('drag-over'); chooseFile(role, e.dataTransfer.files[0]); });
 });
 $('#undo').addEventListener('click', () => {
   const key = state.points.test.length ? 'test' : 'ref';
@@ -2833,13 +3114,13 @@ const engineReady = findEngine().finally(() => {
   requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('settled')));
 });
 
-// Test hook: only when served over http(s), never when opened from a file.
+// Test hook for the comparison in the page: served over http(s) without the engine, never when opened from a file.
 (async () => {
   if (!/^https?:$/.test(location.protocol)) return;
   const q = new URLSearchParams(location.search);
   if (!q.get('ref')) return;
   await engineReady;
-  if (engine.local) selectTab('single');
+  if (engine.on) return;
   const quad = (s) => { const v = s.split(',').map(Number); return [0, 2, 4, 6].map((i) => [v[i], v[i + 1]]); };
   setMode(q.get('mode') === 'two' ? 'two' : 'one');
   for (const role of ['ref', 'test']) {
@@ -2847,7 +3128,6 @@ const engineReady = findEngine().finally(() => {
     const blob = await (await fetch(q.get(role))).blob();
     state.names[role] = decodeURIComponent(q.get(role).split('/').pop());
     state.files[role] = new File([blob], state.names[role]);
-    if (engine.on && role === 'test') continue;
     const v = await loadVideo(URL.createObjectURL(blob));
     frameCount(v);
     state.videos[role] = v;
