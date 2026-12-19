@@ -85,9 +85,10 @@ def every_board(spec):
 
 
 def compare_request(body, ctx):
-    for key in ("ref", "test"):
-        if not body.get(key):
-            raise lc.CompareError(f"缺少 {key}：视频路径#板号，或 视频路径#all")
+    if not body.get("test"):
+        raise lc.CompareError("缺少 test：视频路径#板号，或 视频路径#all")
+    if not body.get("ref"):
+        body = {**body, "ref": saved_standard(ctx.templates, body.get("template", "默认"))}
     batch = every_board(body["test"])
     ref = lc.parse_spec(body["ref"])
     test = (batch, 0) if batch else lc.parse_spec(body["test"])
@@ -150,6 +151,53 @@ def template_request(body, ctx):
     return result
 
 
+def chosen_video(value):
+    """The video path that a request names. Explorer's 'copy as path' adds quotes."""
+    if not value:
+        raise lc.CompareError("缺少 video")
+    video = Path(str(value).strip().strip('"'))
+    if video.suffix.lower() not in VIDEO_TYPES:
+        raise lc.CompareError(f"{video.name} 不是视频。请选择一段视频。")
+    if not video.is_file():
+        raise lc.CompareError(f"找不到视频：{video}")
+    return video
+
+
+def image_url(image, kind=".jpg"):
+    return f"data:image/{kind[1:].replace('jpg', 'jpeg')};base64," + base64.b64encode(cv2.imencode(kind, image)[1]).decode("ascii")
+
+
+def frame_request(body, ctx):
+    """One frame of a video, for marking the corners of the standard board's display on it. Without a frame
+    number, a frame near the middle of the first 10 seconds."""
+    video = chosen_video(body.get("video"))
+    frames = lc.video_frames(video)
+    last = max(frames - 1, 0)
+    index = body["frame"] if "frame" in body else min(frames // 2, int(lc.video_fps(video) * 5))
+    if isinstance(index, bool) or not str(index).strip().isdigit():
+        raise lc.CompareError("frame 要是帧号，从 0 开始")
+    index = min(int(index), last)
+    frame = lc.read_frame(video, index)
+    return {"ok": True, "image": image_url(frame), "width": frame.shape[1], "height": frame.shape[0],
+            "frame": index, "frames": frames}
+
+
+def boards_request(body, ctx):
+    """The boards of a video, numbered as a comparison numbers them, so a person can say which one is the standard."""
+    name = str(body.get("template") or "").strip()
+    if not name:
+        raise lc.CompareError("缺少 template")
+    video, path = chosen_video(body.get("video")), template_file(ctx.templates, name)
+    if not path.is_file():
+        raise lc.CompareError(f"找不到模板“{name}”")
+    panel = lc.Panel.load(path)
+    frame, boards = standard_boards(panel, video)
+    if not boards:
+        raise lc.CompareError(f"{video.name} 里没有找到“{name}”这种板。请确认视频和模板选对了。")
+    return {"ok": True, "boards": len(boards), "quads": board_quads(frame, panel, boards),
+            "picture": image_url(lc.number_picture(frame, panel, dict(enumerate(boards))))}
+
+
 def watch_request(body, ctx):
     ctx.watcher.update(body)
     return ctx.watcher.status()
@@ -167,7 +215,7 @@ def standard_request(body, ctx):
     """Sets the standard of a template: a new standard video, or which of its boards is the standard."""
     name = str(body.get("template") or ctx.watcher.template_name() or "").strip()
     if not name:
-        raise lc.CompareError("还没有模板。请先在“单次比对”里标出标准板，存成模板。")
+        raise lc.CompareError("还没有模板。请先在“设置”里点“新建模板”。")
     if body.get("video"):
         save_standard_video(ctx.templates, name, body["video"])
     elif "board" in body:
@@ -373,11 +421,7 @@ def board_quads(frame, panel, boards):
 def save_standard_video(templates, name, source):
     """Copies the chosen video next to the templates, so the person may delete the original, and numbers its
     boards on 编号.png. With one board, that board is the standard. With more, the person chooses one next."""
-    source = Path(str(source).strip().strip('"'))
-    if source.suffix.lower() not in VIDEO_TYPES:
-        raise lc.CompareError(f"{source.name} 不是视频。请选择一段视频。")
-    if not source.is_file():
-        raise lc.CompareError(f"找不到视频：{source}")
+    source = chosen_video(source)
     panel = lc.Panel.load(template_file(templates, name))
     folder = standard_folder(templates, name)
     kept = folder / uuid.uuid4().hex[:12]
@@ -426,6 +470,24 @@ def remove_old_standards(folder, keep):
                 shutil.rmtree(path, ignore_errors=True)
     finally:
         RUN_LOCK.release()
+
+
+def saved_standard(templates, name):
+    """'video path#board' of the standard saved for the template `name`."""
+    standard = load_standard(templates, name)
+    if standard is None:
+        raise lc.CompareError(f"“{name}”还没有标准视频。请在“设置”里选一段。")
+    if not standard["board"]:
+        raise lc.CompareError(f"“{name}”的标准视频里有几块板。请在“设置”里选哪块是标准板。")
+    return f"{standard['path']}#{standard['board']}"
+
+
+def templates_view(ctx):
+    """The templates, the one 设置 uses, and the standard video of each: its name, its boards and its standard board."""
+    names = list_templates(ctx.templates)
+    standards = {name: load_standard(ctx.templates, name) for name in names}
+    return {"ok": True, "templates": names, "current": ctx.watcher.template_name(),
+            "standards": {name: s and {k: s[k] for k in ("video", "boards", "board")} for name, s in standards.items()}}
 
 
 def standard_view(templates, name):
@@ -698,7 +760,7 @@ class Watcher:
     def load_panel(self):
         name = self.template_name()
         if not name:
-            raise lc.CompareError("还没有模板。请先在“单次比对”里标出标准板，存成模板。")
+            raise lc.CompareError("还没有模板。请先在“设置”里点“新建模板”。")
         path = template_file(self.templates, name)
         if not path.is_file():
             raise lc.CompareError(f"找不到模板“{name}”。请在设置里另选一个模板。")
@@ -843,14 +905,41 @@ def applescript_text(text):
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def windows_dialog_script(dialog, settings, result):
+# The service runs in the background, so Windows does not let a window of it take the front from the browser.
+# Joining the input of the front window's thread for a moment is the usual way to be allowed to.
+BRING_TO_FRONT = """Add-Type -Namespace LedCompare -Name Front -MemberDefinition @'
+[DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, IntPtr process);
+[DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+[DllImport("user32.dll")] static extern bool AttachThreadInput(uint thread, uint to, bool attach);
+[DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+[DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr window);
+public static void Bring(IntPtr window) {
+    uint front = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero), me = GetCurrentThreadId();
+    bool joined = front != me && AttachThreadInput(me, front, true);
+    BringWindowToTop(window);
+    SetForegroundWindow(window);
+    if (joined) AttachThreadInput(me, front, false);
+}
+'@"""
+
+
+def windows_dialog_script(dialog, title, settings, result):
     """PowerShell that shows a Windows Forms dialog in front of the browser and writes the property `result` when
-    the person presses OK."""
+    the person presses OK.
+
+    The dialog belongs to an invisible owner window that is shown, kept on top and brought to the front. A dialog
+    takes the place of its owner, so it opens on top too, and the owner's taskbar button finds it if it is covered.
+    """
     return "\n".join(["[Console]::OutputEncoding = [Text.Encoding]::UTF8",
                       "Add-Type -AssemblyName System.Windows.Forms",
+                      BRING_TO_FRONT,
                       "[System.Windows.Forms.Application]::EnableVisualStyles()",
-                      # An owner window that stays on top brings the dialog in front of the browser.
-                      "$owner = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $false}",
+                      "$owner = New-Object System.Windows.Forms.Form -Property @{TopMost = $true; ShowInTaskbar = $true; "
+                      f"Text = {title}; FormBorderStyle = 'None'; Opacity = 0; "
+                      "StartPosition = 'CenterScreen'; Size = New-Object System.Drawing.Size(1, 1)}",
+                      "$owner.Show()",
+                      "[LedCompare.Front]::Bring($owner.Handle)",
                       f"$dialog = New-Object System.Windows.Forms.{dialog}",
                       *(f"$dialog.{key} = {value}" for key, value in settings),
                       "if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) "
@@ -899,7 +988,7 @@ def pick_folder(title, start):
     if start:
         settings.append(("SelectedPath", powershell_text(start)))
         mac += f" default location (POSIX file {applescript_text(start)})"
-    path = ask_this_pc(windows_dialog_script("FolderBrowserDialog", settings, "SelectedPath"), mac + ")",
+    path = ask_this_pc(windows_dialog_script("FolderBrowserDialog", powershell_text(title), settings, "SelectedPath"), mac + ")",
                        "这台电脑弹不出选择文件夹的窗口。请把文件夹的路径复制下来，粘贴到输入框里。")
     return path.rstrip("/") or "/" if path and sys.platform == "darwin" else path
 
@@ -915,7 +1004,7 @@ def pick_video(title, start):
     if start:
         settings.append(("InitialDirectory", powershell_text(start)))
         mac += f" default location (POSIX file {applescript_text(start)})"
-    return ask_this_pc(windows_dialog_script("OpenFileDialog", settings, "FileName"), mac + ")",
+    return ask_this_pc(windows_dialog_script("OpenFileDialog", powershell_text(title), settings, "FileName"), mac + ")",
                        "这台电脑弹不出选择文件的窗口。请重新启动显示板比对工具后再试。")
 
 
@@ -944,8 +1033,8 @@ class Handler(BaseHTTPRequestHandler):
     server_version = f"LedCompare/{lc.VERSION}"
     posts = {"/api/compare": compare_request, "/api/templates": template_request, "/api/watch": watch_request,
              "/api/pick-folder": pick_request, "/api/pick-file": pick_file_request, "/api/standard": standard_request,
-             "/api/open": open_request}
-    this_pc_only = {"/api/watch", "/api/pick-folder", "/api/pick-file", "/api/standard", "/api/open"}
+             "/api/open": open_request, "/api/frame": frame_request, "/api/boards": boards_request}
+    this_pc_only = {"/api/watch", "/api/pick-folder", "/api/pick-file", "/api/standard", "/api/open", "/api/frame"}
 
     def log_message(self, fmt, *args):
         log.debug(fmt, *args)
@@ -1008,7 +1097,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/health":
             return self.send_json({"ok": True, "version": lc.VERSION})
         if path == "/api/templates":
-            return self.send_json({"ok": True, "templates": list_templates(self.ctx.templates)})
+            return self.send_json(templates_view(self.ctx))
         if path == "/api/watch":
             if self.from_this_pc():
                 self.send_json(self.ctx.watcher.status(query.get("after", [None])[0]))
@@ -1239,7 +1328,7 @@ td {{ border: 1px solid var(--line); padding: 6px 10px; vertical-align: top; }}<
 <p>板号从 1 开始，按看书的顺序数：从上到下一行一行，每行从左到右。结果文件夹里的 编号.png 把号码画在每块板上。</p>
 <pre>{{
   "template": "默认",               模板名，就是 templates 文件夹里的 默认.json
-  "ref":  "D:/录像/标准.mp4#1",      标准板：视频路径#板号
+  "ref":  "D:/录像/标准.mp4#1",      可选，标准板：视频路径#板号。不写时用这个模板在“设置”里的标准视频
   "test": "D:/录像/被测.mp4#all",    #all：比对这个视频里的每一块板
   "boards": 10,                    可选：画面里应有几块板（含标准板）。数目不对时 verdict 是 error
   "out":  "D:/结果/0001",           可选：结果放在哪里。不写时放在 结果文件夹\\日期\\时间_视频名，并记进当日汇总表
@@ -1292,11 +1381,20 @@ Excel 开着这个表时更新不了，关掉后会自动补上。</p>
 <p>这几个接口只有这台电脑上的程序能调用，局域网里的其他电脑不行。</p>
 
 <h2>模板</h2>
-<p>在 <a href="/">网页</a> 里标好标准板的四个角、点“开始比对”时，会自动存成模板，名字在“模板名”里改。也可以调用
+<p>在 <a href="/">网页</a> 的“设置”里点“新建模板”，在标准视频的画面上点标准板显示屏的四个角，再点“保存模板”。也可以调用
 <code>POST /api/templates</code>：<code>{{"name": "默认", "video": "D:/录像/标准.mp4", "frame": 60,
 "quad": [[x,y],[x,y],[x,y],[x,y]]}}</code>，四个角的顺序是左上、右上、右下、左下。返回 <code>boards</code>
 （画面里找到几块板）和 <code>ref_board</code>（标出的是几号板）。
-<code>GET /api/templates</code> 列出已有模板，<code>GET /api/health</code> 检查服务是否在运行。</p>
+同名的模板会被替换。</p>
+<p><code>GET /api/templates</code> 列出已有模板：<code>templates</code> 模板名，<code>current</code> “设置”里选的模板，
+<code>standards</code> 每个模板的标准视频（video 视频名，boards 板数，board 标准板的号码；没有标准视频时为 null）。
+<code>GET /api/health</code> 检查服务是否在运行。</p>
+<p><code>POST /api/boards</code> <code>{{"template": "默认", "video": "D:/录像/1.mp4"}}</code>：找出视频第一帧里的板，
+返回 <code>boards</code> 板数、<code>quads</code> 每块板的四个角（占画面宽和高的比例，1 号在前）和 <code>picture</code>
+（编号图，data:image/jpeg 地址）。号码和比对时一样，可以用来选 <code>"ref": "D:/录像/1.mp4#3"</code>。</p>
+<p><code>POST /api/frame</code> <code>{{"video": "D:/录像/标准.mp4", "frame": 60}}</code>：视频的一帧，用来标四个角。
+返回 <code>image</code>（data:image/jpeg 地址）、<code>width</code>、<code>height</code>、<code>frame</code> 帧号和 <code>frames</code> 总帧数。
+不写 frame 时取前 10 秒中间的一帧。只有这台电脑上的程序能调用。</p>
 
 <h2>调用例子</h2>
 <pre>Windows 命令行（request.json 里放上面的 JSON，存成 UTF-8）：
