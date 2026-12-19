@@ -4,8 +4,10 @@ The offline Windows package has no spreadsheet library, and the report needs onl
 Excel and WPS both open the result.
 """
 import math
+import os
 import re
 import zipfile
+from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
 FONT = "等线"  # the default font of Chinese Excel; other programs fall back to their own
@@ -165,7 +167,21 @@ def drawing_xml(sheet):
 
 
 def write(path, sheets):
-    """Write the sheets, in order, as one workbook at `path`."""
+    """Write the sheets, in order, as one workbook at `path`.
+
+    The workbook is written to a temporary file first and then renamed, so a program that opens `path`
+    never sees half a workbook. On Windows the rename fails with PermissionError while Excel has `path` open.
+    """
+    path = Path(path)
+    temporary = path.with_name(f".{path.stem}.tmp{path.suffix}")
+    try:
+        write_zip(temporary, sheets)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def write_zip(path, sheets):
     pictures = [s for s in sheets if s.picture]
     types = ['<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>',
              '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>']

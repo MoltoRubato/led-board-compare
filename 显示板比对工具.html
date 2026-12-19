@@ -5,164 +5,475 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>显示板比对工具</title>
 <style>
-:root { --ink:#1d2327; --muted:#5d6970; --line:#dde3e6; --bg:#f6f7f7; --card:#fff; --accent:#1f5f8b;
-        --pass:#1f7a4d; --warn:#9a6700; --fail:#b42318; --std:#d99a00; --test:#2f80ed; }
+/* Light theme for a bright factory bench: tinted neutrals, one accent for actions, selection, links and progress,
+   red for 不合格 and 出错, amber for 需复核, a quiet green for 合格. Every text colour keeps 4.5:1 on the backgrounds
+   it sits on. The fills (the day's bar, the bench maps, the outlines on a picture) are lighter steps of the same
+   three, always beside a label or a number, so no colour stands alone.
+   Three type sizes: 20px for the name of the tool, 15px for what people read, 13px for small labels. */
+:root { --bg: oklch(0.985 0.003 245); --surface: oklch(0.995 0.002 245); --ink: oklch(0.25 0.015 245);
+        --muted: oklch(0.5 0.014 245); --line: oklch(0.91 0.006 245); --control: oklch(0.78 0.01 245);
+        --control-hover: oklch(0.66 0.012 245); --hover: oklch(0.955 0.006 245); --press: oklch(0.93 0.008 245);
+        --image-bg: oklch(0.22 0.01 245); --dim: oklch(0.18 0.01 245);
+        --accent: oklch(0.48 0.12 245); --accent-strong: oklch(0.41 0.12 245); --accent-tint: oklch(0.95 0.025 245);
+        --on-accent: oklch(0.99 0.003 245); --fail: oklch(0.5 0.18 27); --warn: oklch(0.5 0.1 65); --pass: oklch(0.5 0.09 150);
+        --fail-fill: oklch(0.55 0.19 27); --warn-fill: oklch(0.74 0.15 72); --pass-fill: oklch(0.82 0.06 155);
+        --board: oklch(0.86 0.008 245); --board-off: oklch(0.74 0.008 245);
+        --fail-lit: oklch(0.72 0.17 27); --warn-lit: oklch(0.88 0.12 88); --pass-lit: oklch(0.95 0.03 155);
+        --mark-std: oklch(0.52 0.11 75); --mark-test: oklch(0.5 0.15 255);
+        --motion-ease-out: cubic-bezier(0.23, 1, 0.32, 1); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 body { margin: 0; background: var(--bg); color: var(--ink);
-       font: 14px/1.5 "Source Han Sans SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; }
-main { max-width: 1180px; margin: 0 auto; padding: 24px 16px 48px; }
-h1 { font-size: 20px; margin: 0 0 16px; }
-h2 { font-size: 16px; margin: 0 0 12px; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin: 0 0 16px; }
+       font: 15px/1.5 "Source Han Sans SC", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; }
+h1 { font-size: 20px; line-height: 28px; font-weight: 600; margin: 0; }
+h2, h3 { font-size: 15px; line-height: 1.5; font-weight: 600; margin: 0; }
+h2 { margin-bottom: 16px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
 .muted { color: var(--muted); }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.note { margin: 12px 0 0; color: var(--muted); }
+.error { margin: 12px 0 0; color: var(--fail); overflow-wrap: anywhere; }
+.caution { margin: 0 0 16px; color: var(--warn); }
+.note a { color: var(--accent); text-decoration: underline 1px transparent; text-underline-offset: 3px; }
 
-.choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
-.choice button { text-align: left; font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
-                 border-radius: 8px; padding: 10px 12px; cursor: pointer; }
-.choice button[aria-checked="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.choice b { display: block; }
-.choice span { color: var(--muted); font-size: 13px; }
+/* controls: one button, one link, one field, one select and one segmented choice for the whole page */
+.btn { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px;
+       font: inherit; line-height: 1.2; color: var(--ink); text-decoration: none; white-space: nowrap; cursor: pointer;
+       background: var(--surface); border: 1px solid var(--control); border-radius: 6px;
+       transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out, opacity 150ms ease-out; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.btn.strong { font-weight: 600; }
+.btn.quiet { padding: 0 8px; color: var(--accent); background: none; border-color: transparent; }
+.btn.big { min-height: 40px; padding: 0 20px; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.link { padding: 0; font: inherit; color: var(--accent); text-align: start; background: none; border: 0; cursor: pointer;
+        text-decoration: underline 1px transparent; text-underline-offset: 3px; transition: text-decoration-color 150ms ease-out; }
+.field { height: 36px; width: 12em; padding: 0 12px; font: inherit; color: var(--ink); background: var(--surface);
+         border: 1px solid var(--control); border-radius: 6px; transition: border-color 150ms ease-out; }
+.field::placeholder { color: var(--muted); }
+.field[aria-invalid="true"] { border-color: var(--fail); }
+.select { position: relative; display: inline-flex; color: var(--muted); }
+.select select { width: auto; min-width: 12em; padding-right: 32px; cursor: pointer; appearance: none; -webkit-appearance: none; }
+.select select:disabled { opacity: 0.6; cursor: default; }
+.icon { flex: none; width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.select .icon { position: absolute; top: 50%; right: 10px; margin-top: -6px; pointer-events: none; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.seg button { min-width: 32px; min-height: 32px; padding: 0 12px; font: inherit; color: var(--muted); cursor: pointer;
+              background: none; border: 0; border-radius: 6px; font-variant-numeric: tabular-nums;
+              transition: background-color 150ms ease-out, color 150ms ease-out; }
+.seg [aria-checked="true"] { color: var(--accent); background: var(--accent-tint); font-weight: 600; }
+.seg .hl:not([aria-checked="true"]) { color: var(--ink); background: var(--hover); }  /* its board is in view on the picture */
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover:not(:disabled) { border-color: var(--control-hover); background: var(--hover); }
+  .btn.quiet:hover:not(:disabled) { border-color: transparent; }
+  .btn.primary:hover:not(:disabled) { border-color: var(--accent-strong); background: var(--accent-strong); }
+  .link:hover, .jump a:hover, .note a:hover, .lines a:hover span { text-decoration-color: currentColor; }
+  .field:hover:not(:disabled):not([aria-invalid="true"]) { border-color: var(--control-hover); }
+  .seg button:hover:not([aria-checked="true"]) { color: var(--ink); background: var(--hover); }
+}
+.btn:focus-visible, .link:focus-visible, .field:focus-visible, .seg button:focus-visible, .tabs [role=tab]:focus-visible,
+.lines a:focus-visible, .jump a:focus-visible, .picture:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.progress { display: block; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.progress > * { display: block; height: 100%; background: var(--accent); transform-origin: 0 0; transform: scaleX(0); }
+.fail { color: var(--fail); }
+.warn { color: var(--warn); }
 
+/* the page head: name and tabs */
+.probing main { visibility: hidden; }
+/* the line under the chosen tab sits on the header's own bottom line, so the tabs can share the name's baseline */
+.top { position: relative; border-bottom: 1px solid var(--line); }
+.top .wrap { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 40px; }
+.top h1 { padding: 14px 0; }
+.tabs { display: flex; gap: 28px; }
+.tabs [role=tab] { padding: 14px 0; font: inherit; font-weight: 600; color: var(--muted); background: none; border: 0; border-radius: 2px;
+                   cursor: pointer; transition: color 150ms ease-out; }
+.tabs [role=tab][aria-selected="true"] { color: var(--ink); }
+@media (hover: hover) and (pointer: fine) { .tabs [role=tab]:hover { color: var(--ink); } }
+.tab-ink { position: absolute; left: 0; bottom: -1px; width: 100px; height: 2px; background: var(--accent);
+           transform-origin: 0 0; transform: translateX(var(--ink-x, 0)) scaleX(var(--ink-w, 0)); }
+
+/* 自动比对: what runs now, then today's videos */
+.strip { border-bottom: 1px solid var(--line); }
+.strip .wrap { display: flex; align-items: center; gap: 8px 24px; min-height: 64px; padding-block: 12px; }
+.strip-state { flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; min-width: 0; margin: 0; }
+#watch-status { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strip[data-state=error] #watch-status { color: var(--fail); white-space: normal; overflow-wrap: anywhere; }
+
+.today-head { display: flex; align-items: baseline; gap: 16px; margin: 32px 0 12px; font-size: 13px; }
+.today-head h2 { margin: 0 auto 0 0; font-size: inherit; color: var(--muted); }
+.empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px 16px; margin: 0;
+         padding: 40px 0; color: var(--muted); text-align: center; }
+
+/* the day at a glance: every board tested today in one bar, 不合格 then 需复核 then 合格, each part as long as its
+   count, and its count under the start of the part. The bar is drawn from flex shares and moves only by transform. */
+.overview { margin: 0 0 24px; }
+.day-bar { position: relative; display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; }
+.day-bar > span { flex: 0 1 0; min-width: 2px; transform-origin: 0 50%; }
+.day-bar [data-k=fail] { background: var(--fail-fill); }
+.day-bar [data-k=warn] { background: var(--warn-fill); }
+.day-bar [data-k=pass] { background: var(--pass-fill); }
+.day-labels { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 16px; margin: 6px 0 0; font-size: 13px;
+              color: var(--muted); white-space: nowrap; }
+.day-labels b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.day-labels [data-k=fail] b { color: var(--fail); }
+.day-labels [data-k=warn] b { color: var(--warn); }
+.day-labels [data-k=pass] b { color: var(--pass); }
+.day-labels .lost { margin-inline-start: auto; }
+
+/* the videos: time, name, where its boards sit, the boards to pull (不合格) and the boards to check (需复核).
+   A row opens in place. The columns sit close together, so the eye goes from a name to its boards in one short step. */
+.runs-head, .run-row { display: grid; grid-template-columns: 5rem minmax(8rem, 22rem) 3.5rem minmax(6rem, 14rem) minmax(6rem, 1fr);
+                       column-gap: 24px; align-items: baseline; }
+.runs-head { padding-bottom: 4px; font-size: 13px; font-weight: 600; }
+.runs-head .fail { grid-column: 4; } .runs-head .warn { grid-column: 5; }
+.run { display: grid; grid-template-rows: 1fr; }
+.run-clip { min-height: 0; overflow: hidden; margin: 0 -8px; padding: 0 8px; }
+.run-box { border-bottom: 1px solid var(--line); }
+.run:last-child .run-box { border-bottom-color: transparent; }
+.run-row { position: relative; margin: 0 -8px; padding: 16px 8px; border-radius: 6px; transition: background-color 150ms ease-out; }
+@media (hover: hover) and (pointer: fine) { .run-row:has(button:enabled):hover { background: var(--hover); } }
+.run-row:has(button:enabled):active { background: var(--press); transition-duration: 100ms; }
+.run-row:has(button:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.run-row > * { min-width: 0; }
+.when { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* the name is the row's button, and its click area covers the whole row */
+.name button, .name > span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name button { padding: 0; font: inherit; color: inherit; text-align: start; cursor: pointer; background: none; border: 0; }
+.name button::after { content: ""; position: absolute; inset: 0; }
+.name button:focus-visible { outline: none; }
+.name button:disabled { cursor: default; }
+/* a long list of boards ends in … and the opened row lists them all, so every row keeps one height */
+.run-row .fail, .run-row .warn { font-weight: 600; font-variant-numeric: tabular-nums; word-spacing: 0.4em; }
+.run-row .fail, .run-row .warn, .run-row .whole { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-row .whole { grid-column: span 2; color: var(--muted); }
+.run-row .whole.bad { color: var(--fail); }
+.tick { margin-inline-end: 6px; vertical-align: -1px; color: var(--pass); }
+/* a board number and a board on the map sit over the row's click area, so a pointer on one shows that board */
+.run-row [data-n] { position: relative; cursor: pointer; text-decoration: underline 2px transparent; text-underline-offset: 4px;
+                    transition: text-decoration-color 150ms ease-out; }
+.run-row [data-n].hl { text-decoration-color: currentColor; }
+/* the bench map: each board of the video where it sits on the first frame, as tall as a little more than a line,
+   so a row with a map is as tall as a row without one */
+.where { position: relative; align-self: center; height: 1.5em; }
+.bench { position: absolute; top: 50%; left: 0; height: 40px; width: auto; max-width: 100%; transform: translateY(-50%);
+         overflow: visible; pointer-events: none; }
+.bench polygon { fill: var(--board); pointer-events: auto; cursor: pointer; transition: opacity 150ms ease-out; }
+.bench .k-fail { fill: var(--fail-fill); --lit: var(--fail-lit); }
+.bench .k-warn { fill: var(--warn-fill); --lit: var(--warn-lit); }
+.bench .k-pass { --lit: var(--pass-lit); }
+.has-hl .bench polygon:not(.hl) { opacity: 0.35; }  /* the others stay faintly, so the place still reads */
+.bench.lost rect { fill: none; stroke: var(--control); stroke-width: 1px; stroke-dasharray: 3 3; }
+/* the video compared now: its name and its progress where its boards will show */
+.bar-cell { grid-column: 3 / -1; align-self: center; }
+.run-bar { max-width: 20rem; height: 4px; border-radius: 2px; }
+.run-bar.leaving { position: absolute; top: 50%; margin-top: -2px; }
+.run-more { display: grid; grid-template-rows: 0fr; visibility: hidden; }
+.run.open .run-more { grid-template-rows: 1fr; visibility: visible; }
+.run-more > div { min-height: 0; overflow: hidden; margin: 0 -4px; padding: 0 4px; }
+/* an opened video, under its name: the boards to look at and the actions, beside the numbered picture */
+.run-detail { display: grid; grid-template-columns: minmax(0, 28rem) minmax(0, 320px); gap: 16px 32px; align-items: start;
+              padding: 0 0 24px calc(5rem + 24px); }
+.run-detail > .error { grid-column: 1 / -1; margin: 0; }
+.lines { margin: 0 0 12px; padding: 0; list-style: none; }
+.lines a, .lines .line { display: grid; grid-template-columns: 3.5em minmax(0, 1fr); padding: 4px 0; color: var(--ink);
+                         text-decoration: none; border-radius: 2px; }
+.lines b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lines span { overflow-wrap: anywhere; text-decoration: underline 1px transparent; text-underline-offset: 3px;
+              transition: text-decoration-color 150ms ease-out; }
+.lines .hl span { text-decoration-color: currentColor; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.detail-actions .strong { margin-inline-end: 8px; } /* the same space from the border as between the two quiet labels */
+.picture { position: relative; display: block; width: fit-content; max-width: 100%; border-radius: 4px; }
+.picture img { display: block; max-width: 100%; max-height: 260px; border-radius: 4px; background: var(--image-bg); }
+/* outlines drawn over a numbered picture: a board to look at in its colour. A board in view gets a thicker
+   outline, and the rest of the picture goes a little darker. */
+.over { position: absolute; inset: 0; width: 100%; height: 100%; clip-path: inset(0 round 4px); pointer-events: none; }
+.over polygon { fill: none; stroke: none; stroke-width: 2px; stroke-linejoin: round; vector-effect: non-scaling-stroke;
+                transition: stroke-width 150ms ease-out, opacity 150ms ease-out; }
+.over .k-fail { stroke: var(--fail-fill); }
+.over .k-warn { stroke: var(--warn-fill); }
+.over polygon.hl { stroke-width: 4px; }
+.over .k-pick { fill: transparent; pointer-events: all; cursor: pointer; }
+.over .k-pick.hl, .over .k-pick.picked { stroke: var(--accent); }
+.has-hl .over polygon:not(.hl) { opacity: 0.4; }
+.over .dim { fill: var(--dim); opacity: 0; transition: opacity 150ms ease-out; }
+.over .dim.on { opacity: 0.3; }
+
+/* 设置: three sections of one form */
+.form-section { padding: 32px 0 0; }
+.section-head { display: flex; align-items: baseline; gap: 16px; margin: 0 0 16px; }
+.section-head h2 { margin: 0; }
+.saved { color: var(--muted); }
+.form { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: 12px 24px; align-items: center; max-width: 880px; }
+.form > .label { color: var(--muted); }
+.form .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.form .full { grid-column: 2; margin: 0; }
+.form .error { margin: -4px 0 0; }
+.form > .seg { justify-self: start; }
+.field.path { flex: 1 1 20em; width: auto; min-width: 0; }
+.standard-name { overflow-wrap: anywhere; }
+.standard-picture { max-width: min(100%, 420px); }
+.standard-picture img { max-height: 60vh; }
+
+/* 单次比对 */
+.step { padding: 32px 0 0; }
+.step > .seg { margin: 0 0 12px; }
 .drops { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.drop { display: block; border: 1px dashed #b8c2c7; border-radius: 8px; padding: 14px 12px; cursor: pointer; min-height: 64px; }
-.drop:hover, .drop.over { border-color: var(--accent); background: #f3f7fa; }
+.drop { display: flex; flex-direction: column; justify-content: center; min-height: 64px; padding: 12px 16px;
+        border: 1px dashed var(--control); border-radius: 8px; cursor: pointer;
+        transition: border-color 150ms ease-out, background-color 150ms ease-out; }
+.drop.over { border-color: var(--accent); background: var(--accent-tint); }
+@media (hover: hover) and (pointer: fine) { .drop:hover { border-color: var(--accent); background: var(--hover); } }
 .drop:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
-.drop b { display: block; }
-.drop span { color: var(--muted); font-size: 13px; word-break: break-all; }
+.drop span { color: var(--muted); word-break: break-all; }
 .drop.done { border-style: solid; }
 .drop.done span { color: var(--ink); }
-.note { margin: 12px 0 0; color: var(--muted); }
-.error { margin: 12px 0 0; color: var(--fail); }
-
 .marks { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 .mark { margin: 0; }
-.mark-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 6px; }
-.mark-head label { display: flex; align-items: center; gap: 8px; color: var(--muted); flex: 1; justify-content: flex-end; }
+.mark-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
+.mark-head label { display: flex; flex: 1; align-items: center; justify-content: flex-end; gap: 8px; color: var(--muted); }
 .mark-head input[type=range] { width: 100%; max-width: 260px; margin: 0; accent-color: var(--accent); }
 .mark canvas { display: block; max-width: 100%; max-height: 72vh; margin: 0 auto; border-radius: 4px; cursor: crosshair;
-               background: #000; touch-action: manipulation; }
+               background: var(--image-bg); touch-action: manipulation; }
 .hint { margin: 0 0 12px; font-weight: 600; }
 .hint i { font-style: normal; }
-.hint .std { color: var(--std); } .hint .test { color: var(--test); }
+.hint .std { color: var(--mark-std); } .hint .test { color: var(--mark-test); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
-.btn { font: inherit; color: var(--ink); background: var(--card); border: 1px solid #c5ced3; border-radius: 6px;
-       padding: 8px 14px; cursor: pointer; }
-.btn:hover:not(:disabled) { border-color: var(--accent); }
-.btn:focus-visible, .choice button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.btn:disabled { opacity: 0.45; cursor: default; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; padding: 10px 22px; }
-.progress { height: 8px; background: #e7ecee; border-radius: 4px; overflow: hidden; margin: 14px 0 6px; }
-.progress div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s ease-out; }
-.locked { pointer-events: none; opacity: 0.6; }
-@media (prefers-reduced-motion: reduce) { .progress div { transition: none; } }
-
-.facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0 0 12px; color: var(--muted); }
-.facts b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-.note-box { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 0 0 16px; }
-.map { display: grid; grid-template-columns: minmax(0, 420px) 1fr; gap: 16px; align-items: start;
-       background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 0 0 16px; }
-.map img { width: 100%; display: block; border-radius: 4px; }
-.map p { margin: 0 0 8px; }
-.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); }
-.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
-.state { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 0 0 12px; }
-.head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin: 0 0 10px; }
-.head h3 { font-size: 15px; margin: 0; min-width: 4.5em; font-variant-numeric: tabular-nums; }
-.head span { color: var(--muted); font-variant-numeric: tabular-nums; }
-.head .tag { min-width: 5em; }
-.head .when { min-width: 19.5em; }
-.head .de { min-width: 6.5em; }
-.tag { font-weight: 600; }
-.tag.pass { color: var(--pass); } .tag.warn { color: var(--warn); } .tag.fail { color: var(--fail); } .tag.outside { color: var(--muted); }
-.jump { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 16px; }
-.jump a { text-decoration: none; min-width: 4.5em; font-variant-numeric: tabular-nums; }
-.jump a:hover { text-decoration: underline; }
-.imgs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.imgs figure { margin: 0; }
-.imgs img { width: 100%; display: block; border-radius: 4px; background: #000; }
-.imgs figcaption { color: var(--muted); font-size: 12px; margin-top: 4px; }
-.why { margin: 8px 0 0; padding-left: 18px; }
-.result-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
-a.btn { display: inline-block; text-decoration: none; }
-.field { font: inherit; color: var(--ink); background: var(--card); border: 1px solid #c5ced3; border-radius: 6px;
-         padding: 8px 10px; width: 12em; }
-.field:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.run-step .actions { margin: 0; }
+.run-step .progress { margin: 16px 0 8px; }
+#progress-text { margin: 0; }
+.locked { pointer-events: none; opacity: 0.6; transition: opacity 150ms ease-out; }
 .inline { display: flex; align-items: center; gap: 8px; color: var(--muted); }
-.run { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin: 16px 0 0; }
-.run .head h3 { min-width: 0; overflow-wrap: anywhere; }
-.run-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.run-body img { width: 100%; max-height: 70vh; object-fit: contain; display: block; border-radius: 4px; background: #000; }
-.run .result-actions { margin: 12px 0 0; }
-.boards { width: 100%; border-collapse: collapse; }
-.boards td { padding: 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.boards td:first-child { padding-left: 0; }
-.boards td:last-child { padding-right: 0; }
-.boards tr:last-child td { border-bottom: 0; }
-.boards .no { width: 3.5em; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.boards .tag { width: 4.5em; white-space: nowrap; }
-.boards .why-cell { overflow-wrap: anywhere; }
-.boards .link { width: 2.5em; white-space: nowrap; text-align: right; }
+#results { padding: 32px 0; }
+#results > .drop { margin: 0 0 24px; }
+
+/* the report of a comparison made in this page, without the local program: here, in report.html and on paper */
+.verdict { font-weight: 600; white-space: nowrap; }
+.verdict.pass, .verdict.outside { font-weight: 400; color: var(--muted); }
+.facts { margin: 0 0 16px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.map { max-width: 420px; margin: 0 0 16px; }
+.map img { display: block; width: 100%; border-radius: 4px; }
+.map figcaption, .imgs figcaption { margin-top: 4px; font-size: 13px; color: var(--muted); }
+.legend { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin-inline-start: 12px; }
+.sw { display: inline-block; width: 10px; height: 10px; margin-inline-end: 6px; border-radius: 2px; }
+.state { padding: 16px 0; border-top: 1px solid var(--line); }
+.head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 0 0 4px; }
+.head h3 { font-variant-numeric: tabular-nums; }
+.state .facts { margin: 0 0 12px; }
+.jump { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 16px; }
+.jump a { font-weight: 600; font-variant-numeric: tabular-nums; text-decoration: underline 1px transparent; text-underline-offset: 3px; }
+.imgs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.imgs figure { margin: 0; }
+.imgs img { display: block; width: 100%; border-radius: 4px; background: var(--image-bg); }
+.why { margin: 0 0 12px; padding-inline-start: 18px; }
+.result-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+
+/* motion: only after the first screen is drawn, and only for people who do not ask for less motion.
+   Each one shows a change: a row that arrives, a board in view, a bar that fills, a page that changes. */
+@keyframes run-in { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
+@keyframes fade-in { from { opacity: 0; } }
+/* a board switches on like an LED: off, a short bright step, then its result colour */
+@keyframes led-on { from { fill: var(--board-off); } 30% { fill: var(--lit); } }
+@keyframes tick-draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .btn { transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out,
+                     opacity 150ms ease-out, transform 100ms var(--motion-ease-out); }
+  .btn:active:not(:disabled), .seg button:active { transform: scale(0.96); }
+  .seg button { transition: background-color 150ms ease-out, color 150ms ease-out, transform 100ms var(--motion-ease-out); }
+  .settled .tab-ink { transition: transform 250ms var(--motion-ease-out); }
+  .progress > * { transition: transform 200ms linear; }
+  .run-bar > span { transition: transform 1000ms linear; } /* one look each second: the bar moves on without a stop */
+  .run-more { transition: grid-template-rows 150ms var(--motion-ease-out), visibility 0s 150ms; }
+  .run.open .run-more { transition: grid-template-rows 200ms var(--motion-ease-out), visibility 0s; }
+  .run.new { animation: run-in 200ms var(--motion-ease-out); }
+  .run.gone { animation: run-in 150ms var(--motion-ease-out) reverse forwards; }
+  /* a result that arrives: its boards switch on in reading order, and a row where every board passed draws its check */
+  .arriving .bench polygon { animation: led-on 200ms var(--motion-ease-out) calc(80ms + var(--i) * var(--step)) backwards; }
+  .arriving .tick path { animation: tick-draw 300ms var(--motion-ease-out) 100ms backwards; }
+  .landed .fail, .landed .warn, .landed .whole { animation: fade-in 150ms ease-out; }
+  /* a tab change cross-fades the page under the header, while the line under the tabs slides */
+  .tab-swap { view-transition-name: none; }
+  .tab-swap main { view-transition-name: panel; }
+  ::view-transition-group(panel), ::view-transition-old(panel), ::view-transition-new(panel) {
+    animation-duration: 150ms; animation-timing-function: var(--motion-ease-out); }
+}
 
 @media (max-width: 720px) {
-  .choice, .drops, .imgs, .map, .run-body { grid-template-columns: 1fr; }
+  .wrap { padding: 0 16px; }
+  .top .wrap { column-gap: 24px; }
+  .tabs { gap: 20px; }
+  .drops, .imgs { grid-template-columns: 1fr; }
+  .field { font-size: 16px; }
+  #watch-status { white-space: normal; overflow-wrap: anywhere; }
+  .form { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .form > .label:not(:first-child) { margin-top: 8px; }
+  .form .full { grid-column: 1; }
+  .form .error { margin: 0; }
+  .field.path { flex-basis: 0; } /* keeps 选择 and 打开 beside their own folder */
+}
+/* Column heads do not fit a phone: the time and name take the first line, the boards the second, each with its word.
+   The second line is one line of text, so a long list ends in … like on a wide screen. */
+@media (max-width: 600px) {
+  .runs-head { display: none; }
+  .run-row { display: block; padding: 12px 8px 12px calc(8px + 4.5rem + 12px); overflow: hidden; white-space: nowrap;
+             text-overflow: ellipsis; }
+  .run-row .when { position: absolute; inset-inline-start: 8px; }
+  .run-row .name { display: block; margin-bottom: 2px; }
+  .run-row .fail, .run-row .warn, .run-row .whole { display: inline; }
+  .run-row .fail:empty, .run-row .warn:empty { display: none; }
+  .run-row .fail::before { content: "不合格"; } .run-row .warn::before { content: "需复核"; }
+  .run-row .fail::before, .run-row .warn::before { margin-inline-end: 8px; font-weight: 400; }
+  .run-row .fail:has(+ .warn:not(:empty))::after { content: "·"; margin-inline: 12px; color: var(--muted); font-weight: 400; }
+  .run-row .where { display: none; }  /* the numbers stay; a map this small would not show a place */
+  .bar-cell { display: block; padding-block: 8px 2px; }
+  .run-detail { grid-template-columns: minmax(0, 1fr); padding-inline-start: calc(4.5rem + 12px); }
 }
 @media print {
-  .step, .result-actions { display: none !important; }
-  body { background: #fff; }
+  .top, .step, .run-step, .result-actions { display: none !important; }
+  body { background: var(--surface); }
   .state { break-inside: avoid; }
 }
 </style>
 </head>
 <body>
+<header class="top">
+  <div class="wrap">
+    <h1>显示板比对</h1>
+    <div class="tabs" role="tablist" aria-label="页面" hidden>
+      <button type="button" role="tab" id="tab-auto" aria-controls="auto" aria-selected="false" tabindex="-1" data-tab="auto">自动比对</button>
+      <button type="button" role="tab" id="tab-single" aria-controls="single" aria-selected="true" data-tab="single">单次比对</button>
+      <button type="button" role="tab" id="tab-settings" aria-controls="settings" aria-selected="false" tabindex="-1" data-tab="settings">设置</button>
+      <span class="tab-ink" aria-hidden="true"></span>
+    </div>
+  </div>
+</header>
+
 <main>
-  <h1>显示板比对</h1>
+  <div id="auto" hidden>
+    <div class="strip" id="strip" data-state="stopped">
+      <div class="wrap">
+        <p class="strip-state"><span id="watch-status" role="status"></span><button type="button" class="link" id="go-standard" hidden>去设置</button></p>
+        <button type="button" class="btn primary" id="watch-toggle">开始</button>
+      </div>
+    </div>
 
-  <section class="card step" id="step-video">
-    <h2>1. 选择视频</h2>
-    <div class="choice" role="radiogroup" aria-label="视频方式">
-      <button type="button" role="radio" aria-checked="true" data-mode="one"><b>一段视频</b><span>标准板和被测板在同一画面（推荐，光线一样，颜色比得准）</span></button>
-      <button type="button" role="radio" aria-checked="false" data-mode="two"><b>两段视频</b><span>标准板一段，被测板一段</span></button>
-    </div>
-    <div class="drops">
-      <label class="drop" data-role="ref"><input type="file" accept="video/*,.mp4,.mov,.webm,.m4v" class="vh">
-        <b data-title>选择视频</b><span data-name>点这里选择，或把视频拖进来</span></label>
-      <label class="drop" data-role="test" hidden><input type="file" accept="video/*,.mp4,.mov,.webm,.m4v" class="vh">
-        <b data-title>被测视频</b><span data-name>点这里选择，或把视频拖进来</span></label>
-    </div>
-    <p class="note">录像时手机尽量不动，避开灯光反光，画面调暗一点，白色段不要亮成一片白。</p>
-    <p class="error" id="video-error" role="alert" hidden></p>
-  </section>
+    <section class="wrap" id="today" aria-labelledby="today-title">
+      <div class="today-head">
+        <h2 id="today-title">今天</h2>
+        <span class="warn" id="watch-pending" hidden>关掉 Excel 后才会更新</span>
+        <button type="button" class="link" id="open-summary" hidden>汇总表</button>
+      </div>
+      <div class="overview" id="overview" hidden>
+        <div class="day-bar" id="day-bar" aria-hidden="true"><span data-k="fail"></span><span data-k="warn"></span><span data-k="pass"></span></div>
+        <p class="day-labels" id="day-labels"><span data-k="fail">不合格 <b></b></span><span data-k="warn">需复核 <b></b></span><span data-k="pass">合格 <b></b></span><span class="lost" hidden></span></p>
+      </div>
+      <p class="empty" id="runs-empty" hidden><span>把视频放进视频文件夹</span><button type="button" class="btn" data-open-key="inbox">打开视频文件夹</button></p>
+    </section>
+  </div>
 
-  <section class="card step" id="step-mark" hidden>
-    <h2>2. 标出显示屏</h2>
-    <p class="hint" id="hint"></p>
-    <div class="marks" id="marks"></div>
-    <div class="actions">
-      <button type="button" class="btn" id="undo">撤销一个点</button>
-      <button type="button" class="btn" id="clear">全部重标</button>
-    </div>
-    <div class="actions" id="save-box" hidden>
-      <label class="inline">模板名 <input type="text" class="field" id="template-name" value="默认" maxlength="40"></label>
-    </div>
-    <p class="note" id="save-note" aria-live="polite" hidden></p>
-  </section>
+  <div id="settings" hidden>
+    <div class="wrap">
+      <section class="form-section" aria-labelledby="set-folders">
+        <div class="section-head"><h2 id="set-folders">文件夹</h2><span class="saved" role="status"></span></div>
+        <div class="form">
+          <label class="label" for="inbox">视频文件夹</label>
+          <div class="ctl">
+            <input type="text" class="field path" id="inbox" data-key="inbox" placeholder="例如 D:\待测视频" spellcheck="false" autocomplete="off" aria-describedby="inbox-error">
+            <button type="button" class="btn" data-pick="inbox" data-title="选择视频文件夹">选择</button>
+            <button type="button" class="btn" data-open-key="inbox">打开</button>
+          </div>
+          <p class="error full" id="inbox-error" hidden></p>
+          <label class="label" for="outbox">结果文件夹</label>
+          <div class="ctl">
+            <input type="text" class="field path" id="outbox" data-key="outbox" placeholder="例如 D:\比对结果" spellcheck="false" autocomplete="off" aria-describedby="outbox-error">
+            <button type="button" class="btn" data-pick="outbox" data-title="选择结果文件夹">选择</button>
+            <button type="button" class="btn" data-open-key="outbox">打开</button>
+          </div>
+          <p class="error full" id="outbox-error" hidden></p>
+        </div>
+      </section>
 
-  <section class="card" id="step-run" hidden>
-    <div class="actions" style="margin:0">
-      <button type="button" class="btn primary" id="start" disabled>开始比对</button>
-      <button type="button" class="btn" id="cancel" hidden>停止</button>
-    </div>
-    <div class="progress" id="progress" hidden><div></div></div>
-    <p class="muted" id="progress-text" aria-live="polite"></p>
-  </section>
+      <section class="form-section" aria-labelledby="set-type">
+        <div class="section-head"><h2 id="set-type">板型</h2><span class="saved" role="status"></span></div>
+        <div class="form">
+          <label class="label" for="template">模板</label>
+          <div class="ctl">
+            <span class="select"><select class="field" id="template" data-key="template" aria-describedby="template-error"></select><svg class="icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></span>
+            <button type="button" class="btn" id="new-template">新建模板</button>
+          </div>
+          <p class="error full" id="template-error" hidden></p>
+        </div>
+      </section>
 
-  <section id="results" hidden></section>
+      <section class="form-section" id="standard" aria-labelledby="set-standard">
+        <div class="section-head"><h2 id="set-standard">标准</h2><span class="saved" role="status"></span></div>
+        <div class="form">
+          <span class="label" id="standard-label">标准视频</span>
+          <div class="ctl" role="group" aria-labelledby="standard-label">
+            <span class="standard-name" id="standard-name"></span>
+            <button type="button" class="btn" id="pick-standard">选择标准视频</button>
+          </div>
+          <p class="full muted">用同一台相机、同样的灯光和位置录。</p>
+          <p class="error full" id="standard-error" role="alert" hidden></p>
+          <span class="label" id="board-label" hidden>标准板</span>
+          <div class="seg" id="board-picker" role="radiogroup" aria-labelledby="board-label" hidden></div>
+          <a class="picture standard-picture full" id="standard-picture" target="_blank" rel="noopener" hidden><img alt="标准视频里每块板的编号"></a>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div id="single">
+    <div class="wrap">
+      <section class="step" id="step-video">
+        <h2>1. 选择视频</h2>
+        <div class="seg" id="mode" role="radiogroup" aria-label="视频方式">
+          <button type="button" role="radio" aria-checked="true" data-mode="one">一段视频</button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-mode="two">两段视频</button>
+        </div>
+        <div class="drops">
+          <label class="drop" data-role="ref"><input type="file" accept="video/*,.mp4,.mov,.webm,.m4v" class="vh">
+            <b hidden>标准视频</b><span data-name>选择或拖入视频</span></label>
+          <label class="drop" data-role="test" hidden><input type="file" accept="video/*,.mp4,.mov,.webm,.m4v" class="vh">
+            <b>被测视频</b><span data-name>选择或拖入视频</span></label>
+        </div>
+        <p class="note">相机不动，避开反光，画面调暗。</p>
+        <p class="error" id="video-error" role="alert" hidden></p>
+      </section>
+
+      <section class="step" id="step-mark" hidden>
+        <h2>2. 标出显示屏</h2>
+        <p class="hint" id="hint"></p>
+        <div class="marks" id="marks"></div>
+        <div class="actions">
+          <button type="button" class="btn" id="undo">撤销</button>
+          <button type="button" class="btn" id="clear">重标</button>
+        </div>
+        <div class="actions" id="save-box" hidden>
+          <label class="inline">模板名 <input type="text" class="field" id="template-name" value="默认" maxlength="40"></label>
+        </div>
+        <p class="note" id="save-note" aria-live="polite" hidden></p>
+      </section>
+
+      <section class="step run-step" id="step-run" hidden>
+        <div class="actions">
+          <button type="button" class="btn big primary" id="start" disabled>开始比对</button>
+          <button type="button" class="btn big" id="cancel" hidden>停止</button>
+        </div>
+        <div class="progress" id="progress" hidden><div></div></div>
+        <p class="muted" id="progress-text" aria-live="polite"></p>
+      </section>
+
+      <section id="results" hidden></section>
+    </div>
+  </div>
 </main>
 
 <script>
 'use strict';
+// Served by the local engine, the page waits for the engine's answer before it shows a screen, so it does not jump.
+if (/^https?:$/.test(location.protocol)) document.body.classList.add('probing');
 
 // ======================================================================= settings
 // Same numbers as the Python version (led_compare.py). They were tuned on real recordings.
@@ -1250,42 +1561,42 @@ function reasons(row) {
   return out;
 }
 
+// The colours that the 差异 picture of one state shows, each with its word. A state with no fault needs none.
+const DIFF_KEYS = [['missing', '#e62828', '该亮没亮'], ['extra', '#28a0e6', '不该亮却亮了'],
+                   ['colour', '#ffdc00', '颜色、亮度或局部偏暗'], ['hidden', '#c850c8', '被反光遮住']];
+function diffLegend(result) {
+  const shown = { missing: result.missing.length, extra: result.extra.length, hidden: result.hidden.length,
+                  colour: result.segments.some((e) => e.colourFlag || e.spotFlag) };
+  const keys = DIFF_KEYS.filter(([key]) => shown[key]);
+  return keys.length ? `<span class='legend'>${keys.map(([, colour, text]) => `<span><i class='sw' style='background:${colour}'></i>${text}</span>`).join('')}</span>` : '';
+}
+
 // src(kind, n) gives the picture address: a data URL in the page, a file name in the zip.
 function reportBody(rows, meta, src) {
-  const counts = Object.fromEntries(Object.keys(VERDICT).map((k) => [k, rows.filter((r) => r.verdict === k).length]));
-  const parts = ["<div class='facts'>",
-    `<span>标准 <b>${esc(meta.ref)}</b></span><span>被测 <b>${esc(meta.test)}</b></span>`,
-    `<span>状态 <b>${rows.length}</b></span>`,
-    `<span class='tag pass'>合格 ${counts.pass}</span><span class='tag warn'>需复核 ${counts.warn}</span>`,
-    `<span class='tag fail'>不合格 ${counts.fail}</span>`,
-    counts.outside ? `<span class='tag outside'>录像未覆盖 ${counts.outside}</span>` : '', '</div>'];
+  const parts = [`<p class='facts'>标准 ${esc(meta.ref)} · 被测 ${esc(meta.test)}</p>`];
   const problems = rows.filter((r) => r.verdict === 'fail' || r.verdict === 'warn');
-  if (problems.length) parts.push("<nav class='jump'>" + problems.map((r) => `<a class='tag ${r.verdict}' href='#s${pad(r.n)}'>状态 ${pad(r.n)}</a>`).join('') + '</nav>');
-  if (meta.lost > 0.2) parts.push(`<p class='note-box'>有 ${Math.round(meta.lost * 100)}% 的画面没有跟踪到显示板，结果可能不完整。请重新标四个角，或者拿稳一点重新录。</p>`);
-  if (meta.saturated > 0.3) parts.push(`<p class='note-box'>白色亮段有 ${Math.round(meta.saturated * 100)}% 的像素已过曝（读数 255），这些段只能判断亮灭和局部偏暗，不能比较亮度。要比亮度，请把相机画面调暗后重新录。</p>`);
-  parts.push(`<div class='map'><a href='${src('map')}' target='_blank'><img src='${src('map')}' alt='段编号'></a><div>`,
-    `<p>共 ${meta.segments} 段。下面的原因按这些编号写。</p><div class='legend'>`,
-    "<span><i class='sw' style='background:#e62828'></i>该亮没亮</span>",
-    "<span><i class='sw' style='background:#28a0e6'></i>不该亮却亮了</span>",
-    "<span><i class='sw' style='background:#ffdc00'></i>颜色、亮度或局部偏暗</span>",
-    "<span><i class='sw' style='background:#c850c8'></i>被反光遮住</span></div></div></div>");
+  if (problems.length) parts.push("<nav class='jump' aria-label='有问题的状态'>" + problems.map((r) => `<a class='${r.verdict}' href='#s${pad(r.n)}'>状态 ${pad(r.n)}</a>`).join('') + '</nav>');
+  if (meta.lost > 0.2) parts.push("<p class='caution'>有些画面没有跟踪到显示板，结果可能不完整。重新标四个角，或拿稳一点重录。</p>");
+  if (meta.saturated > 0.3) parts.push("<p class='caution'>白色亮段过曝，只能判断亮灭和局部偏暗。要比亮度，把画面调暗后重录。</p>");
+  parts.push(`<figure class='map'><a href='${src('map')}' target='_blank'><img src='${src('map')}' alt='段号图'></a><figcaption>段号</figcaption></figure>`);
   for (const row of rows) {
-    const times = [];
-    if (row.ref) times.push(`标准 ${row.ref.start.toFixed(2)}–${row.ref.end.toFixed(2)}s`);
-    if (row.test) times.push(`被测 ${row.test.start.toFixed(2)}–${row.test.end.toFixed(2)}s`);
-    const stats = row.result ? `<span class='de'>最大 ΔE ${fmt(row.result.maxDE)}</span><span>平均 ΔL ${fmt(row.result.meanDL)}</span>` : '';
+    // Chinese fonts draw – as a long dash, so a range takes ～.
+    const facts = [['ref', '标准'], ['test', '被测']].filter(([key]) => row[key])
+      .map(([key, name]) => `${name} ${row[key].start.toFixed(2)}～${row[key].end.toFixed(2)} 秒`);
+    if (row.result && row.result.maxDE !== null) facts.push(`最大色差 ${fmt(row.result.maxDE)} · 平均亮度差 ${sign(row.result.meanDL)}`);
     parts.push(`<section class='state' id='s${pad(row.n)}'><div class='head'><h3>状态 ${pad(row.n)}</h3>`,
-      `<span class='tag ${row.verdict}'>${VERDICT[row.verdict]}</span><span class='when'>${times.join(' · ')}</span>${stats}</div><div class='imgs'>`);
-    for (const [kind, name] of [['ref', '标准'], ['test', '被测'], ['diff', '差异']]) {
-      const has = kind === 'diff' ? !!row.result : !!row[kind];
-      parts.push(has
-        ? `<figure><a href='${src(kind, row.n)}' target='_blank'><img src='${src(kind, row.n)}' alt='状态 ${pad(row.n)} ${name}' loading='lazy'></a><figcaption>${name}</figcaption></figure>`
-        : `<figure><figcaption>${name}：无</figcaption></figure>`);
-    }
-    parts.push('</div>');
+      `<span class='verdict ${row.verdict}'>${VERDICT[row.verdict]}</span></div><p class='facts'>${facts.join(' · ')}</p>`);
     const why = reasons(row);
     if (why.length) parts.push("<ul class='why'>" + why.map((t) => `<li>${esc(t)}</li>`).join('') + '</ul>');
-    parts.push('</section>');
+    parts.push("<div class='imgs'>");
+    for (const [kind, name] of [['ref', '标准'], ['test', '被测'], ['diff', '差异']]) {
+      const has = kind === 'diff' ? !!row.result : !!row[kind];
+      const caption = kind === 'diff' && has ? name + diffLegend(row.result) : name;
+      parts.push(has
+        ? `<figure><a href='${src(kind, row.n)}' target='_blank'><img src='${src(kind, row.n)}' alt='状态 ${pad(row.n)} ${name}' loading='lazy'></a><figcaption>${caption}</figcaption></figure>`
+        : `<figure><figcaption>${name}：无</figcaption></figure>`);
+    }
+    parts.push('</div></section>');
   }
   return parts.join('');
 }
@@ -1392,7 +1703,7 @@ async function compare(progress) {
     };
   }
   const meta = { ref: state.names.ref + (one ? '（标准板）' : ''), test: (one ? state.names.ref : state.names.test) + (one ? '（被测板）' : ''),
-                 saturated, segments: segs.length, lost };
+                 saturated, lost };
   return { rows, meta, pics };
 }
 
@@ -1452,13 +1763,43 @@ const state = {
   files: { ref: null, test: null },
 };
 const $ = (s, root = document) => root.querySelector(s);
+const lessMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Fills the progress bar `bar` to `share` (0 to 1). `jump` skips the slide, for a bar that starts again.
+function setBar(bar, share, jump = false) {
+  const fill = bar.firstElementChild;
+  if (jump) fill.style.transition = 'none';
+  fill.style.transform = `scaleX(${Math.min(Math.max(share, 0), 1)})`;
+  if (jump) { fill.getBoundingClientRect(); fill.style.transition = ''; }
+}
+
+// Marks the button `chosen` in its radio group, and makes it the one that Tab reaches.
+function check(chosen) {
+  for (const b of chosen.parentElement.children) {
+    b.setAttribute('aria-checked', String(b === chosen));
+    b.tabIndex = b === chosen ? 0 : -1;
+  }
+}
+
+// Arrow keys, Home and End move the choice in a radio group of buttons. `choose` gets the new button.
+function radioKeys(group, choose) {
+  group.addEventListener('keydown', (e) => {
+    const buttons = [...group.children], i = buttons.indexOf(document.activeElement);
+    const next = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: buttons.length - 1 }[e.key];
+    if (i < 0 || next === undefined) return;
+    e.preventDefault();
+    const button = buttons[(next + buttons.length) % buttons.length];
+    button.focus();
+    choose(button);
+  });
+}
 
 function setMode(mode) {
   state.mode = mode;
-  document.querySelectorAll('.choice button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === mode)));
+  check($(`#mode [data-mode=${mode}]`));
   const refDrop = $('.drop[data-role=ref]'), testDrop = $('.drop[data-role=test]');
   testDrop.hidden = mode === 'one';
-  $('[data-title]', refDrop).textContent = mode === 'one' ? '选择视频' : '标准视频';
+  $('b', refDrop).hidden = mode === 'one';  // with two videos, each drop says which one it takes
   state.points = { ref: [], test: [] };
   renderMarks();
 }
@@ -1492,9 +1833,9 @@ async function chooseFile(role, file) {
     if (state.mode === 'one') state.points.test = [];
     renderMarks();
   } catch {
-    $('[data-name]', drop).textContent = '点这里选择，或把视频拖进来';
+    $('[data-name]', drop).textContent = '选择或拖入视频';
     drop.classList.remove('done');
-    showError('这个视频打不开。请用微信把视频发一次（会自动转成通用格式），或者把手机相机设成“最兼容”后重新录。');
+    showError('视频打不开。用微信发一次再试，或把相机设成“最兼容”后重录。');
   }
 }
 
@@ -1509,11 +1850,9 @@ function marksDone() {
 
 function hintText() {
   const one = state.mode === 'one', r = state.points.ref.length, t = state.points.test.length;
-  if (engine.on && r < 4) return `<i class='std'>点标准板显示屏的四个角</i>（还差 ${4 - r} 个）`;
-  if (engine.on) return `标好了。点下面的“开始比对”，${one ? '画面里的其他板' : '被测视频里的每块板'}会自动找到。`;
-  if (r < 4) return `<i class='std'>点${one ? '标准板' : '左边标准视频里'}显示屏的四个角</i>（还差 ${4 - r} 个）`;
-  if (t < 4) return `<i class='test'>再点${one ? '被测板' : '右边被测视频里'}显示屏的四个角</i>（还差 ${4 - t} 个）`;
-  return '标好了。点下面的“开始比对”。';
+  if (r < 4) return `<i class='std'>点${one || engine.on ? '标准板' : '左边标准视频里'}显示屏的四个角</i>（还差 ${4 - r} 个）`;
+  if (!engine.on && t < 4) return `<i class='test'>再点${one ? '被测板' : '右边被测视频里'}显示屏的四个角</i>（还差 ${4 - t} 个）`;
+  return '标好了';
 }
 
 function renderMarks() {
@@ -1528,7 +1867,7 @@ function renderMarks() {
     const fig = document.createElement('figure');
     fig.className = 'mark';
     const title = state.mode === 'one' ? '视频' : role === 'ref' ? '标准视频' : '被测视频';
-    fig.innerHTML = `<div class='mark-head'><b>${title}</b><label>换一帧更清楚的画面 <input type='range' min='0' max='${v.frames - 1}' value='${state.frame[role]}' aria-label='选择画面'></label></div><canvas width='${v.width}' height='${v.height}' aria-label='点显示屏的四个角'></canvas>`;
+    fig.innerHTML = `<div class='mark-head'><b>${title}</b><label>换一帧 <input type='range' min='0' max='${v.frames - 1}' value='${state.frame[role]}' aria-label='选择画面'></label></div><canvas width='${v.width}' height='${v.height}' aria-label='点显示屏的四个角'></canvas>`;
     box.appendChild(fig);
     const canvas = $('canvas', fig), slider = $('input', fig);
     slider.addEventListener('change', async () => {
@@ -1618,17 +1957,17 @@ async function start() {
   lock(true);
   await drawing;
   $('#results').hidden = true;
-  const bar = $('#progress div'), text = $('#progress-text'), t0 = performance.now();
-  const progress = (msg, f) => { text.textContent = msg; bar.style.width = `${Math.round(f * 100)}%`; };
+  const bar = $('#progress'), text = $('#progress-text');
+  setBar(bar, 0, true);
+  const progress = (msg, f) => { text.textContent = msg; setBar(bar, f); };
   try {
     state.result = engine.on ? await engineCompare(progress) : await compare(progress);
-    const secs = Math.round((performance.now() - t0) / 1000);
-    text.textContent = `完成，用时 ${secs} 秒。`;
+    text.textContent = '';
     if (engine.on) showEngineResults(state.result); else showResults();
   } catch (err) {
-    const msg = { cancel: '已停止。', lost: '没有跟踪到显示板。请换一帧清楚的画面，重新点四个角。',
-                  nosegments: '没有找到显示屏上的段。请检查四个角是否点在显示屏的边角上。' }[err.message];
-    text.textContent = msg || `出错了：${err.message}`;
+    const msg = { cancel: '已停止', lost: '没有跟踪到显示板。换一帧清楚的画面，重点四个角。',
+                  nosegments: '没有找到段。检查四个角是否点在显示屏的边角上。' }[err.message];
+    text.textContent = msg || err.message;
   } finally {
     lock(false);
   }
@@ -1640,12 +1979,11 @@ function showResults() {
   for (const [n, p] of Object.entries(pics.rows)) urls.rows[n] = Object.fromEntries(Object.entries(p).map(([k, c]) => [k, c ? c.toDataURL('image/png') : '']));
   const src = (kind, n) => (kind === 'map' ? urls.map : urls.rows[n][kind]);
   const box = $('#results');
-  box.innerHTML = "<h2>3. 比对结果</h2><div class='result-actions'><button type='button' class='btn primary' id='download'>下载全部结果</button><button type='button' class='btn' id='print'>打印或存成 PDF</button></div>" + reportBody(rows, meta, src);
+  box.innerHTML = "<h2>3. 比对结果</h2><div class='result-actions'><button type='button' class='btn strong' id='download'>下载全部</button><button type='button' class='btn' id='print'>打印</button></div>" + reportBody(rows, meta, src);
   box.hidden = false;
   $('#download').addEventListener('click', download);
   $('#print').addEventListener('click', () => window.print());
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  box.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+  box.scrollIntoView({ behavior: lessMotion() ? 'auto' : 'smooth', block: 'start' });
 }
 
 async function download() {
@@ -1668,14 +2006,16 @@ async function download() {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   } finally {
-    btn.disabled = false; btn.textContent = '下载全部结果';
+    btn.disabled = false; btn.textContent = '下载全部';
   }
 }
 
 // ----------------------------------------------------------------------- local engine
 // Opened from the local engine (start.bat), the page lets the engine do the work: it is faster, finds every
 // board by itself, and takes one video after another.
-const engine = { on: false, uploads: new WeakMap(), standard: null, expected: null, queue: [], busy: false };
+// `local`: this computer's own browser, which may also use the automatic comparison.
+const engine = { on: false, local: false, uploads: new WeakMap(), standard: null, expected: null, queue: [], busy: false };
+const LOST = '连不上本机程序。请确认“显示板比对工具”窗口还开着。';
 
 async function findEngine() {
   if (!/^https?:$/.test(location.protocol)) return;
@@ -1686,13 +2026,45 @@ async function findEngine() {
   }
   $('#save-box').hidden = !engine.on;
   renderMarks();
+  if (engine.on) await setUpAuto();
 }
 
 async function api(path, body) {
-  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let res;
+  try {
+    res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch {
+    throw new Error(LOST);
+  }
   const data = await res.json();
   if (!data.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
+}
+
+// Opens a file or folder on this computer. `report` shows the reason when it cannot, and clears it when it can.
+async function openPath(path, report) {
+  try {
+    await api('/api/open', { path });
+    report('');
+  } catch (err) {
+    report(err.message);
+  }
+}
+
+// A reporter for openPath that shows its message right after `el`.
+function noteAfter(el) {
+  return (text) => {
+    let note = el.nextElementSibling;
+    if (!note || !note.classList.contains('open-error')) {
+      if (!text) return;
+      note = document.createElement('p');
+      note.className = 'error open-error';
+      note.setAttribute('role', 'alert');
+      el.after(note);
+    }
+    note.textContent = text;
+    note.hidden = !text;
+  };
 }
 
 // The engine reads a video by its path. A browser does not tell the path, so the page sends each file once.
@@ -1719,7 +2091,7 @@ const compareBoards = (video) => api('/api/compare', { template: engine.standard
                                                         test: `${video}#all`, boards: engine.expected });
 
 async function engineCompare(progress) {
-  progress('正在把视频交给本机程序', 0.05);
+  progress('正在上传视频', 0.05);
   const video = await upload(state.files.ref);
   const first = state.mode === 'one' ? video : await upload(state.files.test);
   progress('正在保存标准板', 0.15);
@@ -1728,7 +2100,7 @@ async function engineCompare(progress) {
   engine.standard = { name, video, mark };
   engine.expected = null;
   showSaved(saved);
-  progress('本机程序正在比对每一块板', 0.3);
+  progress('正在比对', 0.3);
   const result = await compareBoards(first);
   engine.expected = result.found;
   return result;
@@ -1737,17 +2109,195 @@ async function engineCompare(progress) {
 function showSaved(r) {
   const note = $('#save-note');
   note.hidden = false;
-  note.textContent = `已保存为模板“${r.name}”：画面里找到 ${r.boards} 块板，标的是 ${r.ref_board} 号。其他软件调用时写 "template": "${r.name}"。`;
+  note.textContent = `已存为模板“${r.name}”`;
+  if (engine.local) loadTemplates();
   const link = document.createElement('a');
   link.href = '/api'; link.target = '_blank'; link.textContent = '接口说明';
   note.append(' ', link);
 }
 
+// ----------------------------------------------------------------------- the table of videos
+// 自动比对 and 单次比对 show their videos in one table: time, name, where its boards sit, the boards to pull (不合格)
+// and the boards to check (需复核). Only the two result columns show their head. A row opens in place.
+const runsTable = (id, label) => `<div class='runs' id='${id}' role='table' ${label}><div class='runs-head' role='row'>`
+  + "<span class='vh' role='columnheader'>时间</span><span class='vh' role='columnheader'>视频</span>"
+  + "<span class='vh' role='columnheader'>位置</span>"
+  + "<span class='fail' role='columnheader'>不合格</span><span class='warn' role='columnheader'>需复核</span></div>"
+  + "<div class='runs-body'></div></div>";
+
+const clock = () => new Date().toTimeString().slice(0, 8);
+const byNumber = (a, b) => a.n - b.n;
+const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';  // --motion-ease-out, for motion started from the script
+
+// The boards of a video to pull (不合格, or not found at all) and to check (需复核).
+function boardsToCheck(r) {
+  return { fail: r.boards.filter((b) => b.verdict === 'fail' || b.verdict === 'error').sort(byNumber),
+           warn: r.boards.filter((b) => b.verdict === 'warn').sort(byNumber) };
+}
+
+// The colour of a board: red to pull, amber to check, quiet for 合格 and for the standard board itself.
+const boardKind = (b) => ({ fail: 'fail', error: 'fail', warn: 'warn' }[b.verdict] || 'pass');
+const points = (quad, w = 1, h = 1) => quad.map(([x, y]) => `${+(x * w).toFixed(3)},${+(y * h).toFixed(3)}`).join(' ');
+
+// Why a video has no result, in a few words: "视频打不开，可能已损坏：x.mp4" becomes "视频打不开".
+const shortError = (r) => r.error.split(/[。：:]/)[0].replace(/，可能.*$/, '').trim() || r.error;
+
+// The two result cells of a video: board numbers, one quiet 合格 across both, or why the video has no result.
+function resultCells(r) {
+  if (r.error) return `<span class='whole bad' role='cell' aria-colspan='2'>${esc(shortError(r))}</span>`;
+  const { fail, warn } = boardsToCheck(r);
+  if (!fail.length && !warn.length) {
+    return "<span class='whole' role='cell' aria-colspan='2'><svg class='icon tick' viewBox='0 0 12 12' aria-hidden='true'>"
+      + "<path pathLength='1' d='M2.5 6.5 5 9l4.5-5.5'/></svg>合格</span>";
+  }
+  const numbers = (list) => list.map((b) => `<span data-n='${b.n}'>${b.n}号</span>`).join(' ');
+  return `<span class='fail' role='cell'>${numbers(fail)}</span><span class='warn' role='cell'>${numbers(warn)}</span>`;
+}
+
+let benchRatio = 1;  // the shape of the last bench drawn, for the outline of a video that could not be read
+
+// The bench map of a video: each board where it sits on the first frame, cut to the boards with a small margin.
+// A video that could not be read gets a faint dashed outline. A run saved before boards had outlines gets none.
+function benchMap(r) {
+  if (!r.boards.length) {
+    return r.error ? `<svg class='bench lost' viewBox='0 0 ${Math.round(28 * benchRatio)} 28' aria-hidden='true'>`
+      + `<rect x='0.5' y='0.5' width='${Math.round(28 * benchRatio) - 1}' height='27' rx='3'/></svg>` : '';
+  }
+  const placed = r.boards.filter((b) => b.quad).sort(byNumber);
+  if (!placed.length || !r.frame_size) return '';
+  const [w, h] = r.frame_size, xs = [], ys = [];
+  for (const b of placed) for (const [x, y] of b.quad) { xs.push(x * w); ys.push(y * h); }
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), x1 = Math.max(...xs), y1 = Math.max(...ys);
+  const margin = 0.04 * Math.max(x1 - x0, y1 - y0), vw = x1 - x0 + 2 * margin, vh = y1 - y0 + 2 * margin;
+  benchRatio = Math.min(Math.max(vw / vh, 0.5), 2);
+  // the boards switch on one after another in reading order, all within 600ms
+  const step = Math.min(20, 300 / Math.max(placed.length - 1, 1));
+  return `<svg class='bench' viewBox='${(x0 - margin).toFixed(1)} ${(y0 - margin).toFixed(1)} ${vw.toFixed(1)} ${vh.toFixed(1)}'`
+    + ` preserveAspectRatio='xMinYMid meet' style='--step:${step.toFixed(1)}ms' aria-hidden='true'>`
+    + placed.map((b, i) => `<polygon class='k-${boardKind(b)}' data-n='${b.n}' style='--i:${i}' points='${points(b.quad, w, h)}'>`
+      + `<title>${b.n}号 ${esc(b.verdict_text || '')}</title></polygon>`).join('')
+    + '</svg>';
+}
+
+// Outlines over a numbered picture, one per board. `kind` names each outline's colour class.
+function overlay(boards, kind) {
+  return "<svg class='over' viewBox='0 0 1 1' preserveAspectRatio='none' aria-hidden='true'>"
+    + "<path class='dim' fill-rule='evenodd' d='M0 0H1V1H0Z'/>"
+    + boards.map((b) => `<polygon class='k-${kind(b)}' data-n='${b.n}' points='${points(b.quad)}'/>`).join('') + '</svg>';
+}
+
+let runSerial = 0;
+
+// One video's row. With a `status` such as 排队中, it waits for its result and does not open.
+function runRow(r, time, status = '') {
+  const row = document.createElement('div'), id = `run-${++runSerial}`;
+  row.className = 'run';
+  row.innerHTML = "<div class='run-clip'><div class='run-box'><div class='run-row' role='row'>"
+    + `<span class='when' role='cell'>${esc(time)}</span><span class='name' role='cell'><button type='button' id='${id}-name'`
+    + ` title='${esc(r.video)}' aria-expanded='false' aria-controls='${id}-more'${status ? ' disabled' : ''}>${esc(r.video)}</button></span>`
+    + `<span class='where' role='cell'>${status ? '' : benchMap(r)}</span>`
+    + (status ? `<span class='whole' role='cell' aria-colspan='2'>${esc(status)}</span>` : resultCells(r))
+    + `</div><div class='run-more' id='${id}-more' role='row'><div role='cell' aria-colspan='5'><div class='run-detail'></div></div></div>`
+    + '</div></div>';
+  const toggle = $('button', row), detail = $('.run-detail', row);
+  toggle.addEventListener('click', () => {
+    const open = !row.classList.contains('open');
+    if (open && !detail.firstChild) fillDetail(detail, r, `aria-describedby='${id}-name'`);
+    row.classList.toggle('open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+  });
+  // a board number or a board on the map sits over the row's click area, and opens the row the same way
+  $('.run-row', row).addEventListener('click', (e) => {
+    if (e.target.closest('[data-n], .bench') && !toggle.disabled) toggle.click();
+  });
+  return row;
+}
+
+// A row added to a table already on the screen slides in at the top.
+function slideIn(row) {
+  row.classList.add('new');
+  row.addEventListener('animationend', () => row.classList.remove('new'), { once: true });
+  return row;
+}
+
+// A result that arrives while the page is open: its boards switch on one after another, and a row where every
+// board passed draws its check. The colours and numbers are there from the first frame.
+function arrive(row) {
+  row.classList.add('arriving');
+  setTimeout(() => row.classList.remove('arriving', 'landed'), 700);
+  return row;
+}
+
+// The result of the video compared in `waiting` takes that row's place. Its progress bar fills and fades where
+// the boards appear, so the row does not leave the screen while another one comes in.
+function land(waiting, row) {
+  const bar = $('.run-bar', waiting), box = bar && { left: bar.offsetLeft, width: bar.offsetWidth };
+  waiting.replaceWith(row);
+  row.classList.add('landed');
+  arrive(row);
+  if (!bar || lessMotion()) return;
+  bar.className = 'run-bar progress leaving';
+  bar.removeAttribute('role');
+  bar.setAttribute('aria-hidden', 'true');
+  Object.assign(bar.style, { left: `${box.left}px`, width: `${box.width}px` });
+  $('.run-row', row).append(bar);
+  Object.assign(bar.firstElementChild.style, { transition: `transform 200ms ${EASE_OUT}`, transform: 'scaleX(1)' });
+  bar.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: EASE_OUT, fill: 'forwards' }).finished
+    .then(() => bar.remove(), () => bar.remove());
+}
+
+// A row that leaves without a result folds away.
+function leave(row) {
+  if (lessMotion() || !row.isConnected) return row.remove();
+  row.classList.add('gone');
+  row.addEventListener('animationend', () => row.remove(), { once: true });
+}
+
+// An opened video: one line per board to look at, each a link to its report, then the actions, beside the numbered
+// picture with those boards outlined. A video with no result opens to its whole reason only.
+function fillDetail(detail, r, about) {
+  const parts = r.error ? [`<p class='error'>${esc(r.error)}</p>`] : [];
+  if (r.boards.length) {
+    const { fail, warn } = boardsToCheck(r);
+    const lines = [...fail, ...warn].map((b) => {
+      const line = `<b class='${b.verdict === 'warn' ? 'warn' : 'fail'}'>${b.n}号</b><span>${esc(b.reasons.join('；'))}</span>`;
+      return `<li data-n='${b.n}'>${b.report_url ? `<a href='${b.report_url}' target='_blank' rel='noopener'>${line}</a>` : `<div class='line'>${line}</div>`}</li>`;
+    }).join('');
+    parts.push(`<div>${lines ? `<ul class='lines'>${lines}</ul>` : ''}<div class='detail-actions'>${runActions(r, about)}</div></div>`);
+    const outlined = [...fail, ...warn].filter((b) => b.quad);
+    if (r.picture_url) parts.push(`<a class='picture' href='${r.picture_url}' target='_blank' rel='noopener'><img src='${r.picture_url}' alt='每块板的编号'>`
+      + `${outlined.length ? overlay(outlined, boardKind) : ''}</a>`);
+  }
+  detail.innerHTML = parts.join('');
+  const actions = $('.detail-actions', detail);
+  if (!actions) return;
+  const report = noteAfter(actions);
+  actions.querySelectorAll('[data-path]').forEach((b) => b.addEventListener('click', () => openPath(b.dataset.path, report)));
+}
+
+// 打开报告, then Excel and the folder, opened on this computer. Another computer downloads them instead.
+function runActions(r, about) {
+  const actions = r.report_url ? [`<a class='btn strong' href='${r.report_url}' target='_blank' rel='noopener' ${about}>打开报告</a>`] : [];
+  if (engine.local) {
+    // Excel opened in place keeps its links to each board's report working.
+    if (r.excel_url) actions.push(`<button type='button' class='btn quiet' data-path='${esc(r.excel || `${r.folder}/结果.xlsx`)}' ${about}>Excel</button>`);
+    actions.push(`<button type='button' class='btn quiet' data-path='${esc(r.out || r.folder)}' ${about}>文件夹</button>`);
+  } else {
+    if (r.excel_url) actions.push(`<a class='btn quiet' href='${r.excel_url}' download ${about}>Excel</a>`);
+    if (r.zip_url) actions.push(`<a class='btn quiet' href='${r.zip_url}' download ${about}>全部结果</a>`);
+  }
+  return actions.join('');
+}
+
+// ----------------------------------------------------------------------- single comparison with the engine
+// A result of the engine as a row of the table, under the name of the file that was chosen.
+const singleRun = (result, name) => ({ ...result, video: name });
+
 function showEngineResults(result) {
   const box = $('#results');
   box.innerHTML = "<h2>3. 比对结果</h2><label class='drop' id='more'>"
     + "<input type='file' multiple accept='video/*,.mp4,.mov,.webm,.m4v,.avi,.mkv,.3gp' class='vh'>"
-    + "<b>继续比对</b><span>把下一段视频拖到这里，可以一次放几段</span></label><div id='runs'></div>";
+    + "<span>选择或拖入下一段视频</span></label>" + runsTable('runs', "aria-label='比对结果'");
   box.hidden = false;
   const more = $('#more'), input = $('input', more);
   input.addEventListener('change', () => { addVideos(input.files); input.value = ''; });
@@ -1755,53 +2305,19 @@ function showEngineResults(result) {
   more.addEventListener('dragleave', () => more.classList.remove('over'));
   more.addEventListener('drop', (e) => { e.preventDefault(); more.classList.remove('over'); addVideos(e.dataTransfer.files); });
   engine.queue = [];
-  fillRun(runCard(state.mode === 'one' ? state.names.ref : state.names.test), result);
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  box.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
+  const name = state.mode === 'one' ? state.names.ref : state.names.test;
+  $('#runs .runs-body').append(arrive(runRow(singleRun(result, name), clock())));
+  box.scrollIntoView({ behavior: lessMotion() ? 'auto' : 'smooth', block: 'start' });
 }
 
-// A card for one video, newest at the top.
-function runCard(name) {
-  const card = document.createElement('article');
-  card.className = 'run';
-  card.innerHTML = `<div class='head'><h3>${esc(name)}</h3><span data-status>排队中</span></div>`;
-  $('#runs').prepend(card);
-  return card;
-}
-
-const BOARD_CSS = { pass: 'pass', warn: 'warn', fail: 'fail', error: 'fail', standard: 'outside' };
-
-function fillRun(card, r) {
-  const c = r.counts, rows = r.boards.map((b) => {
-    const link = b.report_url ? `<a href='${b.report_url}' target='_blank' rel='noopener'>详情</a>` : '';
-    return `<tr><td class='no'>${b.n}号</td><td class='tag ${BOARD_CSS[b.verdict]}'>${esc(b.verdict_text)}</td>`
-      + `<td class='why-cell'>${esc(b.reasons.join('；'))}</td><td class='link'>${link}</td></tr>`;
-  }).join('');
-  $('[data-status]', card).outerHTML = `<span class='tag ${BOARD_CSS[r.verdict]}'>${esc(r.verdict_text)}</span>`
-    + `<span>合格 ${c.pass} · 需复核 ${c.warn} · 不合格 ${c.fail + c.error}</span><span>用时 ${Math.round(r.seconds)} 秒</span>`;
-  card.insertAdjacentHTML('beforeend', (r.error ? `<p class='error'>${esc(r.error)}</p>` : '')
-    + `<div class='run-body'><a href='${r.picture_url}' target='_blank' rel='noopener'><img src='${r.picture_url}' alt='每块板的编号'></a>`
-    + `<table class='boards'><tbody>${rows}</tbody></table></div>`
-    + `<div class='result-actions'><button type='button' class='btn' data-copy>复制文本</button>`
-    + `<a class='btn' href='${r.excel_url}' download>下载 Excel</a>`
-    + `<a class='btn' href='${r.zip_url}' download>下载全部结果</a>`
-    + `<a class='btn' href='${r.report_url}' target='_blank' rel='noopener'>打开报告</a></div>`);
-  const copy = $('[data-copy]', card);
-  copy.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(r.text);
-      copy.textContent = '已复制';
-    } catch {
-      window.open(r.text_url, '_blank', 'noopener');  // the browser refused: show the text to copy by hand
-    }
-    setTimeout(() => { copy.textContent = '复制文本'; }, 1500);
-  });
-}
-
+// Each further video waits in its own row, newest at the top, and is compared in turn.
 function addVideos(files) {
   for (const file of files) {
     if (!/^video\//.test(file.type) && !/\.(mp4|mov|m4v|avi|mkv|webm|3gp)$/i.test(file.name)) continue;
-    engine.queue.push({ file, card: runCard(file.name) });
+    const job = { file, time: clock() };
+    job.row = runRow({ video: file.name }, job.time, '排队中');
+    $('#runs .runs-body').prepend(slideIn(job.row));
+    engine.queue.push(job);
   }
   if (!engine.busy) nextVideo();
 }
@@ -1810,21 +2326,486 @@ async function nextVideo() {
   engine.busy = true;
   updateHint();
   while (engine.queue.length) {
-    const { file, card } = engine.queue.shift(), status = $('[data-status]', card);
-    status.textContent = '正在比对…';
+    const { file, time, row } = engine.queue.shift();
+    $('.whole', row).textContent = '正在比对…';
+    let r;
     try {
-      fillRun(card, await compareBoards(await upload(file)));
+      r = singleRun(await compareBoards(await upload(file)), file.name);
     } catch (err) {
-      status.className = 'tag fail';
-      status.textContent = `出错：${err.message}`;
+      r = { video: file.name, error: err.message, boards: [] };
     }
+    land(row, runRow(r, time));
   }
   engine.busy = false;
   updateHint();
 }
 
+// ----------------------------------------------------------------------- automatic comparison
+// On this computer the engine also watches the video folder and compares each new video by itself.
+// 自动比对 shows what runs now and each video of the day; 设置 holds the folders, the template and its standard video.
+// `waiting`: the rows of videos compared now or just before, by video name, until their result takes their place.
+// `counts`: the day's bar as last drawn.
+const watch = { timer: 0, rows: new Map(), newest: null, settings: null, standard: null, standardKey: '', today: null,
+                templates: [], rendered: false, current: null, savedTimers: new Map(), waiting: new Map(), counts: null };
+const TAB_KEY = 'led-compare-tab';
+const tabs = [...document.querySelectorAll('[role=tab]')];
+const currentTab = () => tabs.find((t) => t.getAttribute('aria-selected') === 'true').dataset.tab;
+const watching = () => engine.local && currentTab() !== 'single' && document.visibilityState === 'visible';
+
+async function setUpAuto() {
+  let status;
+  try {
+    status = await (await fetch('/api/watch', { cache: 'no-store' })).json();
+  } catch {
+    return;
+  }
+  if (!status.ok) return;  // another computer on the network: only the single comparison
+  engine.local = true;
+  await loadTemplates();
+  $('.tabs').hidden = false;
+  for (const tab of tabs) {
+    const panel = $(`#${tab.getAttribute('aria-controls')}`);
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', tab.id);
+  }
+  showWatch(status);
+  let saved = null;
+  try { saved = localStorage.getItem(TAB_KEY); } catch { /* private mode: start from the default tab */ }
+  selectTab(tabs.some((t) => t.dataset.tab === saved) ? saved : watch.templates.length ? 'auto' : 'single');
+  watch.rendered = true;
+}
+
+// Shows the tab `name`. A person's own change (`fade`) cross-fades the page where the browser can.
+function selectTab(name, focus = false, fade = false) {
+  const show = () => {
+    for (const tab of tabs) {
+      const on = tab.dataset.tab === name, panel = $(`#${tab.getAttribute('aria-controls')}`);
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+      panel.hidden = !on;
+      if (on && focus) tab.focus();
+    }
+    placeInk();
+    if (name === 'single') redrawAll();  // a hidden canvas has no size, so its marks were drawn for none
+    pollWatch();
+  };
+  if (fade && name !== currentTab() && document.startViewTransition && !lessMotion()) {
+    const root = document.documentElement;
+    root.classList.add('tab-swap');
+    document.startViewTransition(show).finished.finally(() => root.classList.remove('tab-swap'));
+  } else {
+    show();
+  }
+  try { localStorage.setItem(TAB_KEY, name); } catch { /* the choice is only not remembered */ }
+}
+
+// Moves the line under the tabs to the chosen tab.
+function placeInk() {
+  const tab = tabs.find((t) => t.getAttribute('aria-selected') === 'true'), ink = $('.tab-ink');
+  ink.style.setProperty('--ink-x', `${tab.offsetLeft}px`);
+  ink.style.setProperty('--ink-w', String(tab.offsetWidth / 100));  // the line is 100px wide before it is scaled
+}
+
+async function loadTemplates() {
+  try {
+    watch.templates = (await (await fetch('/api/templates', { cache: 'no-store' })).json()).templates || [];
+  } catch {
+    return;
+  }
+  const select = $('#template');
+  select.innerHTML = watch.templates.length
+    ? watch.templates.map((t) => `<option>${esc(t)}</option>`).join('') : "<option value=''>还没有模板</option>";
+  select.disabled = !watch.templates.length;
+  if (watch.settings) select.value = watch.settings.template || '';
+}
+
+async function pollWatch() {
+  clearTimeout(watch.timer);
+  if (!watching()) return;
+  try {
+    const query = watch.newest ? `?after=${encodeURIComponent(watch.newest)}` : '';
+    showWatch(await (await fetch(`/api/watch${query}`, { cache: 'no-store' })).json());
+  } catch {
+    setStatus('error', LOST);
+  }
+  clearTimeout(watch.timer);
+  // While a video is compared, a look each second keeps its progress bar moving.
+  if (watching()) watch.timer = setTimeout(pollWatch, watch.current ? 1000 : 2000);
+}
+
+function showWatch(s) {
+  if (!s.ok) return setStatus('error', s.error);
+  watch.settings = s.settings;
+  showSettings(s.settings);
+  showStandard(s.standard, s.settings.template);
+  showState(s);
+  $('#watch-pending').hidden = !s.summary_pending;
+  showToday(s.today);
+  showRuns(s);
+}
+
+// The run strip: what the automatic comparison does now, and the one button that starts or stops it.
+function showState(s) {
+  const running = s.settings.running, toggle = $('#watch-toggle'), setup = s.state === 'setup';
+  toggle.textContent = running ? '停止' : '开始';
+  toggle.classList.toggle('primary', !running && !setup);  // without a standard, 去设置 is the next step
+  $('#go-standard').hidden = !setup;
+  watch.current = s.state === 'working' ? s.current : null;  // its progress shows in its own row of the list
+  if (s.state === 'working') return setStatus('working', `正在比对 ${s.current}`);
+  const words = { stopped: '已停止', waiting: '正在等待新视频', setup: s.standard ? '先选标准板' : '先选标准视频' };
+  setStatus(s.state, words[s.state] || s.message);
+}
+
+// Changes the status text only when it changes, so a screen reader reads each new status once.
+function setStatus(state, text) {
+  const el = $('#watch-status');
+  $('#strip').dataset.state = state;
+  if (el.textContent !== text) el.textContent = text;
+  el.title = state === 'working' ? text : '';  // a long video name is cut short on the screen
+}
+
+function showSettings(settings) {
+  for (const input of document.querySelectorAll('#settings [data-key]')) {
+    // Leave a field alone while someone types in it, or while it shows a value that was refused.
+    if (input === document.activeElement || input.getAttribute('aria-invalid') === 'true') continue;
+    input.value = settings[input.dataset.key] ?? '';
+    input.dataset.saved = input.value;
+  }
+}
+
+// The standard video of the template: its name, its numbered picture and, with several boards, which one is the standard.
+function showStandard(std, template) {
+  watch.standard = std;
+  const key = JSON.stringify([template, std]);
+  if (key === watch.standardKey) return;  // drawn again only when it changes, so the picker keeps its focus
+  watch.standardKey = key;
+  const name = $('#standard-name');
+  name.textContent = std ? std.video : '还没有';
+  name.classList.toggle('muted', !std);
+  $('#pick-standard').disabled = !template;
+  const several = !!std && std.boards > 1, picker = $('#board-picker');
+  $('#board-label').hidden = picker.hidden = !several;
+  if (several) {
+    picker.innerHTML = Array.from({ length: std.boards }, (_, i) => i + 1).map((n) => `<button type='button' role='radio'`
+      + ` aria-checked='${n === std.board}' tabindex='${n === (std.board || 1) ? 0 : -1}' data-n='${n}'`
+      + ` aria-label='${n}号'>${n}</button>`).join('');
+  }
+  // With several boards, a board on the picture is also a way to choose it. The buttons above are the keyboard way.
+  const picture = $('#standard-picture');
+  picture.hidden = !std;
+  $('.over', picture)?.remove();
+  highlight($('#standard'), null);
+  if (std) {
+    picture.href = std.picture_url;
+    $('img', picture).src = std.picture_url;
+    if (several && std.quads) picture.insertAdjacentHTML('beforeend', overlay(std.quads.map((quad, i) => ({ n: i + 1, quad })), () => 'pick'));
+  }
+}
+
+function standardError(text) {
+  const el = $('#standard-error');
+  el.textContent = text;
+  el.hidden = !text;
+}
+
+// Shows a quiet "已保存" beside the heading of the settings section that holds `el`.
+function settingSaved(el) {
+  const note = $('.saved', el.closest('.form-section'));
+  note.textContent = '已保存';
+  clearTimeout(watch.savedTimers.get(note));
+  watch.savedTimers.set(note, setTimeout(() => { note.textContent = ''; }, 3000));
+}
+
+async function pickStandard(button) {
+  const label = button.textContent;
+  button.disabled = true;
+  standardError('');
+  try {
+    const picked = await api('/api/pick-file', { title: '选择标准视频' });
+    if (!picked.path) return;
+    button.textContent = '正在读取视频…';
+    showWatch(await api('/api/standard', { video: picked.path }));
+    settingSaved(button);
+    if (watch.standard && watch.standard.boards > 1) $('#board-picker [tabindex="0"]').focus();
+  } catch (err) {
+    standardError(err.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+async function chooseBoard(button) {
+  const picker = $('#board-picker');
+  check(button);
+  standardError('');
+  try {
+    showWatch(await api('/api/standard', { board: Number(button.dataset.n) }));
+    settingSaved(picker);
+  } catch (err) {
+    standardError(err.message);
+    watch.standardKey = '';
+    showStandard(watch.standard, watch.settings.template);
+  }
+}
+
+function fieldError(key, text) {
+  const input = $(`#${key}`), el = $(`#${key}-error`);
+  el.textContent = text;
+  el.hidden = !text;
+  if (text) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+}
+
+// Every setting is saved as soon as it changes. The engine uses it from the next video on.
+async function saveSetting(input) {
+  const key = input.dataset.key, value = input.value.trim();
+  if (value === input.dataset.saved && input.getAttribute('aria-invalid') !== 'true') return;
+  try {
+    const s = await api('/api/watch', { [key]: value });
+    fieldError(key, '');
+    showWatch(s);
+    input.value = s.settings[key] ?? '';
+    input.dataset.saved = input.value;
+    settingSaved(input);
+  } catch (err) {
+    fieldError(key, err.message);
+  }
+}
+
+async function pickFolder(button) {
+  const key = button.dataset.pick, input = $(`#${key}`);
+  button.disabled = true;
+  try {
+    const r = await api('/api/pick-folder', { title: button.dataset.title, start: input.value });
+    if (r.path) {
+      input.value = r.path;
+      await saveSetting(input);
+    }
+  } catch (err) {
+    fieldError(key, err.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// 汇总表 opens the day's Excel, so it shows once the day has a video.
+function showToday(t) {
+  watch.today = t;
+  $('#open-summary').hidden = !t.videos;
+  showDayBar(t);
+}
+
+const DAY_PARTS = [['fail', '不合格'], ['warn', '需复核'], ['pass', '合格']];
+
+// The day's bar: every board tested today, 不合格 (with boards not found) then 需复核 then 合格. When a result adds
+// boards, each part slides and grows to its new length, and a part seen for the first time grows from nothing.
+function showDayBar(t) {
+  const counts = { date: t.date, fail: t.fail + t.error - t.videos_failed, warn: t.warn, pass: t.pass, lost: t.videos_failed };
+  const was = watch.counts;
+  if (was && DAY_PARTS.every(([k]) => was[k] === counts[k]) && was.lost === counts.lost && was.date === counts.date) return;
+  watch.counts = counts;
+  const box = $('#overview'), bar = $('#day-bar'), parts = [...bar.children], labels = [...$('#day-labels').children];
+  const grew = !was || (was.date === counts.date && DAY_PARTS.every(([k]) => counts[k] >= was[k]));
+  const animate = watch.rendered && grew && !lessMotion() && !$('#auto').hidden;
+  const before = animate ? parts.map((p) => (p.offsetWidth ? p.getBoundingClientRect() : null)) : [];
+  const labelsBefore = animate ? labels.map((l) => (l.offsetWidth ? l.getBoundingClientRect().left : null)) : [];
+  for (const el of [...parts, ...labels]) el.getAnimations().forEach((a) => a.cancel());
+
+  const total = counts.fail + counts.warn + counts.pass;
+  box.hidden = !t.videos;
+  bar.hidden = !total;
+  DAY_PARTS.forEach(([k, name], i) => {
+    const n = counts[k];
+    parts[i].hidden = labels[i].hidden = !n;
+    parts[i].style.flexGrow = n;
+    parts[i].title = n ? `${name} ${n} 块，${Math.round((100 * n) / total)}%` : '';
+    $('b', labels[i]).textContent = n;
+  });
+  const lost = $('.lost', box);
+  lost.hidden = !counts.lost;
+  lost.textContent = `${counts.lost} 段视频打不开`;
+  placeDayLabels();
+  if (!animate || !bar.offsetWidth) return;
+
+  const start = bar.getBoundingClientRect().left, timing = { duration: 400, easing: EASE_OUT };
+  let edge = start;  // where the part before this one ended, before the change
+  parts.forEach((p, i) => {
+    if (p.hidden) return;
+    const now = p.getBoundingClientRect(), old = before[i];
+    const from = old ? `translateX(${old.left - now.left}px) scaleX(${old.width / now.width})`
+      : `translateX(${edge - now.left}px) scaleX(0)`;
+    if (old) edge = old.right + 2;
+    p.animate([{ transform: from }, { transform: 'none' }], timing);
+  });
+  labels.forEach((l, i) => {
+    const dx = labelsBefore[i] === null || l.hidden ? 0 : labelsBefore[i] - l.getBoundingClientRect().left;
+    if (dx) l.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], timing);
+  });
+}
+
+// Puts each count under the start of its part of the bar, or right after the count before it when the part is short.
+function placeDayLabels() {
+  const parts = [...$('#day-bar').children], gap = 16;
+  let end = -gap;
+  [...$('#day-labels').children].forEach((label, i) => {
+    if (i >= parts.length || label.hidden) return;
+    label.style.marginInlineStart = '0px';
+    const space = Math.max(0, Math.round(parts[i].offsetLeft - (end + gap)));
+    label.style.marginInlineStart = `${space}px`;
+    end += gap + space + label.offsetWidth;
+  });
+}
+
+// The row of the video compared now: its name, and its progress where its boards will show.
+function workingRow(name, time) {
+  const row = document.createElement('div');
+  row.className = 'run working';
+  row.innerHTML = "<div class='run-clip'><div class='run-box'><div class='run-row' role='row'>"
+    + `<span class='when' role='cell'>${esc(time)}</span><span class='name' role='cell'><span title='${esc(name)}'>${esc(name)}</span></span>`
+    + "<span class='bar-cell' role='cell' aria-colspan='3'><span class='run-bar progress' role='progressbar' aria-label='比对进度'"
+    + " aria-valuemin='0' aria-valuemax='100' aria-valuenow='0'><span></span></span></span></div></div></div>";
+  return row;
+}
+
+// Keeps the row of the video compared now at the top of the list, with its progress. A row whose video has ended
+// waits a few seconds for its result, which the engine adds just after it ends, and folds away if none comes.
+function showWorking(s, list) {
+  const name = s.state === 'working' ? s.current : null, share = s.progress || 0, now = Date.now();
+  for (const [video, w] of watch.waiting) {
+    if (video === name) continue;
+    w.ended = w.ended || now;
+    if (now - w.ended > 4000) { leave(w.row); watch.waiting.delete(video); }
+  }
+  if (!name) return;
+  let w = watch.waiting.get(name);
+  const fresh = !w;
+  if (fresh) {
+    w = { row: workingRow(name, clock()), ended: 0 };
+    watch.waiting.set(name, w);
+    list.prepend(watch.rendered ? slideIn(w.row) : w.row);
+  }
+  w.ended = 0;
+  const bar = $('.run-bar', w.row);
+  setBar(bar, share, fresh);
+  bar.setAttribute('aria-valuenow', String(Math.round(share * 100)));
+}
+
+// Adds new videos at the top and leaves the rows already shown as they are, open or closed. The result of the video
+// that was compared takes the place of its row.
+function showRuns(s) {
+  const table = $('#day-runs'), list = $('.runs-body', table);
+  if (!s.partial) {  // the whole day: drop rows of another day or another results folder
+    const ids = new Set(s.runs.map((r) => r.id));
+    for (const [id, row] of watch.rows) if (!ids.has(id)) { row.remove(); watch.rows.delete(id); }
+  }
+  for (const r of [...s.runs].reverse()) {
+    if (watch.rows.has(r.id)) continue;
+    const row = runRow(r, r.time), waiting = watch.waiting.get(r.video);
+    if (waiting) {
+      land(waiting.row, row);
+      watch.waiting.delete(r.video);
+    } else {
+      list.prepend(watch.rendered ? arrive(slideIn(row)) : row);
+    }
+    watch.rows.set(r.id, row);
+  }
+  if (!s.partial) for (const r of s.runs) list.append(watch.rows.get(r.id));
+  showWorking(s, list);
+  if (s.runs.length) watch.newest = s.runs[0].id;
+  else if (!s.partial) watch.newest = null;
+  table.hidden = !watch.rows.size && !watch.waiting.size;
+  $('#runs-empty').hidden = !table.hidden;
+}
+
+// One board in view: its number, its place on the bench map, its line and its outline on the picture, all at once.
+// `scope` is a video's row, or the standard in 设置. `n` is the board number, or null for none.
+function highlight(scope, n) {
+  const key = n == null ? '' : String(n);
+  if ((scope.dataset.hl || '') === key) return;
+  scope.dataset.hl = key;
+  scope.classList.toggle('has-hl', key !== '');
+  for (const el of scope.querySelectorAll('[data-n]')) el.classList.toggle('hl', el.dataset.n === key);
+  for (const over of scope.querySelectorAll('.over')) {
+    const board = key && $(`polygon[data-n='${key}']`, over), dim = $('.dim', over);
+    if (board) dim.setAttribute('d', `M0 0H1V1H0Z M${board.getAttribute('points')}Z`);
+    dim.classList.toggle('on', !!board);
+  }
+}
+
+// The board under the pointer or the focus, as [scope, number], or null.
+function boardAt(target) {
+  const el = target instanceof Element && target.closest('[data-n]'), scope = el && el.closest('.run, #standard');
+  return scope ? [scope, el.dataset.n, el] : null;
+}
+
 // ----------------------------------------------------------------------- wiring
-document.querySelectorAll('.choice button').forEach((b) => b.addEventListener('click', () => !state.running && setMode(b.dataset.mode)));
+tabs.forEach((tab) => tab.addEventListener('click', () => selectTab(tab.dataset.tab, false, true)));
+$('.tabs').addEventListener('keydown', (e) => {
+  const i = tabs.indexOf(document.activeElement);
+  const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+  if (i < 0 || next === undefined) return;
+  e.preventDefault();
+  selectTab(tabs[(next + tabs.length) % tabs.length].dataset.tab, true, true);
+});
+// A board in view, by pointer or by keyboard: a board number, a board on a map or a picture, a line of the opened row.
+document.addEventListener('pointerover', (e) => { const at = boardAt(e.target); if (at) highlight(at[0], at[1]); });
+document.addEventListener('focusin', (e) => { const at = boardAt(e.target); if (at) highlight(at[0], at[1]); });
+for (const type of ['pointerout', 'focusout']) {
+  document.addEventListener(type, (e) => {
+    const at = boardAt(e.target);
+    if (at && !(e.relatedTarget instanceof Node && at[2].contains(e.relatedTarget))) highlight(at[0], null);
+  });
+}
+new ResizeObserver(placeDayLabels).observe($('#day-bar'));
+document.addEventListener('visibilitychange', pollWatch);
+document.querySelectorAll('#settings [data-key]').forEach((input) => {
+  input.addEventListener('change', () => saveSetting(input));
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveSetting(input); });
+  input.addEventListener('paste', () => setTimeout(() => saveSetting(input)));
+});
+document.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => pickFolder(b)));
+document.querySelectorAll('[data-open-key]').forEach((b) => b.addEventListener('click', () => {
+  const key = b.dataset.openKey, path = watch.settings[key];
+  openPath(path, b.closest('.form') ? (text) => fieldError(key, text) : noteAfter(b.closest('.empty')));
+}));
+$('#open-summary').addEventListener('click', (e) => openPath(`${watch.today.date}/当日汇总.xlsx`, noteAfter(e.currentTarget.closest('.today-head'))));
+$('#go-standard').addEventListener('click', () => {
+  selectTab('settings');
+  const picker = $('#board-picker');
+  (picker.hidden ? $('#pick-standard') : $('[tabindex="0"]', picker)).focus();
+});
+$('#new-template').addEventListener('click', () => selectTab('single', true, true));
+$('#pick-standard').addEventListener('click', (e) => pickStandard(e.currentTarget));
+$('#board-picker').addEventListener('click', (e) => {
+  const button = e.target.closest('[data-n]');
+  if (button && button.getAttribute('aria-checked') !== 'true') chooseBoard(button);
+});
+// A click on a board of the standard's picture chooses that board. A click elsewhere opens the picture.
+$('#standard-picture').addEventListener('click', (e) => {
+  const board = e.target.closest('polygon[data-n]');
+  if (!board) return;
+  e.preventDefault();
+  const button = $(`#board-picker [data-n='${board.dataset.n}']`);
+  if (!button || button.getAttribute('aria-checked') === 'true') return;
+  board.classList.add('picked');
+  chooseBoard(button);
+});
+radioKeys($('#board-picker'), chooseBoard);
+$('#watch-toggle').addEventListener('click', async (e) => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  try {
+    showWatch(await api('/api/watch', { running: !watch.settings.running }));
+  } catch (err) {
+    setStatus('error', err.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+const chooseMode = (b) => !state.running && setMode(b.dataset.mode);
+$('#mode').addEventListener('click', (e) => { const b = e.target.closest('[data-mode]'); if (b) chooseMode(b); });
+radioKeys($('#mode'), chooseMode);
 document.querySelectorAll('.drop').forEach((drop) => {
   const role = drop.dataset.role, input = $('input', drop);
   input.addEventListener('change', () => chooseFile(role, input.files[0]));
@@ -1839,10 +2820,18 @@ $('#undo').addEventListener('click', () => {
 $('#clear').addEventListener('click', () => { state.points = { ref: [], test: [] }; redrawAll(); updateHint(); });
 $('#start').addEventListener('click', start);
 $('#cancel').addEventListener('click', () => { state.cancel = true; });
-window.addEventListener('resize', () => !state.running && redrawAll());
+window.addEventListener('resize', () => {
+  if (!$('.tabs').hidden) placeInk();  // page zoom changes the width of the tabs
+  if (!state.running) redrawAll();
+});
 
+$('#runs-empty').insertAdjacentHTML('beforebegin', runsTable('day-runs', "aria-labelledby='today-title' hidden"));
 setMode('one');
-const engineReady = findEngine();
+// Motion starts after the first screen is drawn, so the page does not animate as it loads.
+const engineReady = findEngine().finally(() => {
+  document.body.classList.remove('probing');
+  requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.add('settled')));
+});
 
 // Test hook: only when served over http(s), never when opened from a file.
 (async () => {
@@ -1850,6 +2839,7 @@ const engineReady = findEngine();
   const q = new URLSearchParams(location.search);
   if (!q.get('ref')) return;
   await engineReady;
+  if (engine.local) selectTab('single');
   const quad = (s) => { const v = s.split(',').map(Number); return [0, 2, 4, 6].map((i) => [v[i], v[i + 1]]); };
   setMode(q.get('mode') === 'two' ? 'two' : 'one');
   for (const role of ['ref', 'test']) {
