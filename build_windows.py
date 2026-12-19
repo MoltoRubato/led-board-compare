@@ -28,6 +28,12 @@ APP_FILES = {"led_compare.py": "led_compare.py", "led_service.py": "led_service.
              "显示板比对工具.html": "page.html"}
 TEST_FILES = {"test_videos/known_faults_12_boards.mp4": "测试视频/已知故障_12块板.mp4",
               "test_videos/where_to_click.png": "测试视频/标哪四个角.png",
+              "test_videos/standard_1_board.mp4": "测试视频/多种板数/标准_1块板.mp4",
+              "test_videos/test_1_board_fail.mp4": "测试视频/多种板数/被测_1块板.mp4",
+              "test_videos/test_4_boards_all_pass.mp4": "测试视频/多种板数/被测_4块板.mp4",
+              "test_videos/test_6_boards_handheld.mp4": "测试视频/多种板数/被测_6块板_手持.mp4",
+              "test_videos/test_10_boards.mp4": "测试视频/多种板数/被测_10块板.mp4",
+              "test_videos/test_15_boards.mp4": "测试视频/多种板数/被测_15块板.mp4",
               "templates/sample_board.json": "program/templates/示例板.json"}
 
 # Batch files must be plain ASCII with CRLF line ends: cmd.exe reads them in the local code page.
@@ -104,6 +110,19 @@ TEST_GUIDE = """
 1. 在页面上点“单次比对”，选“已知故障_12块板.mp4”。
 2. 照“标哪四个角.png”点左上角那块板显示屏的四个角，点“开始比对”。
 3. 结果应和上面一样。段的编号可能差一点，因为每次点的位置不完全一样。
+
+测试不同板数：
+“测试视频\多种板数”文件夹里有一段标准视频“标准_1块板.mp4”（只有 1 块标准板），
+和 5 段被测视频，每段的板数不同。用“标准_1块板.mp4”做标准时，正确结果是：
+  被测_1块板.mp4：1 号 不合格（段 12 该亮没亮）
+  被测_4块板.mp4：4 块都合格
+  被测_6块板_手持.mp4：2 号、6 号 不合格，4 号 需复核（段 29 偏暗）。相机在晃。
+  被测_10块板.mp4：3 号 不合格（段 17 不该亮却亮了），8 号 不合格（段 29 该亮没亮）
+  被测_15块板.mp4：8 号、11 号、14 号 不合格，4 号 需复核（段 12 颜色偏差）
+  没写到的板都合格。
+1. 在“设置”里模板选“示例板”。点“选择标准视频”，选“标准_1块板.mp4”。
+2. 点“自动比对”，再点“开始”。
+3. 把 5 段被测视频复制到视频文件夹。页面上的结果应和上面一样。
 """
 
 

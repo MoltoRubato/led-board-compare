@@ -1,0 +1,176 @@
+{
+  "test_1_board_fail.mp4": {
+    "ref": "standard_1_board.mp4#1",
+    "test": "test_1_board_fail.mp4#all",
+    "boards": {
+      "1": {
+        "verdict": "fail",
+        "fault": "dead segment 12"
+      }
+    }
+  },
+  "test_4_boards_all_pass.mp4": {
+    "ref": "standard_1_board.mp4#1",
+    "test": "test_4_boards_all_pass.mp4#all",
+    "boards": {
+      "1": {
+        "verdict": "pass",
+        "source_board": 2
+      },
+      "2": {
+        "verdict": "pass",
+        "source_board": 5
+      },
+      "3": {
+        "verdict": "pass",
+        "source_board": 7
+      },
+      "4": {
+        "verdict": "pass",
+        "source_board": 8
+      }
+    }
+  },
+  "test_6_boards_handheld.mp4": {
+    "ref": "standard_1_board.mp4#1",
+    "test": "test_6_boards_handheld.mp4#all",
+    "boards": {
+      "1": {
+        "verdict": "pass",
+        "source_board": 9
+      },
+      "2": {
+        "verdict": "fail",
+        "source_board": 3
+      },
+      "3": {
+        "verdict": "pass",
+        "source_board": 10
+      },
+      "4": {
+        "verdict": "warn",
+        "fault": "dim segment 29"
+      },
+      "5": {
+        "verdict": "pass",
+        "source_board": 5
+      },
+      "6": {
+        "verdict": "fail",
+        "source_board": 11
+      }
+    }
+  },
+  "test_10_boards.mp4": {
+    "ref": "standard_1_board.mp4#1",
+    "test": "test_10_boards.mp4#all",
+    "boards": {
+      "1": {
+        "verdict": "pass",
+        "source_board": 2
+      },
+      "2": {
+        "verdict": "pass",
+        "source_board": 5
+      },
+      "3": {
+        "verdict": "fail",
+        "fault": "stuck segment 17"
+      },
+      "4": {
+        "verdict": "pass",
+        "source_board": 8
+      },
+      "5": {
+        "verdict": "pass",
+        "source_board": 10
+      },
+      "6": {
+        "verdict": "pass",
+        "source_board": 9
+      },
+      "7": {
+        "verdict": "pass",
+        "source_board": 12
+      },
+      "8": {
+        "verdict": "fail",
+        "fault": "dead segment 29"
+      },
+      "9": {
+        "verdict": "pass",
+        "source_board": 7
+      },
+      "10": {
+        "verdict": "pass",
+        "source_board": 2
+      }
+    }
+  },
+  "test_15_boards.mp4": {
+    "ref": "standard_1_board.mp4#1",
+    "test": "test_15_boards.mp4#all",
+    "boards": {
+      "1": {
+        "verdict": "pass",
+        "source_board": 5
+      },
+      "2": {
+        "verdict": "pass",
+        "source_board": 7
+      },
+      "3": {
+        "verdict": "pass",
+        "source_board": 8
+      },
+      "4": {
+        "verdict": "warn",
+        "fault": "tint segment 12"
+      },
+      "5": {
+        "verdict": "pass",
+        "source_board": 10
+      },
+      "6": {
+        "verdict": "pass",
+        "source_board": 12
+      },
+      "7": {
+        "verdict": "pass",
+        "source_board": 2
+      },
+      "8": {
+        "verdict": "fail",
+        "source_board": 3
+      },
+      "9": {
+        "verdict": "pass",
+        "source_board": 5
+      },
+      "10": {
+        "verdict": "pass",
+        "source_board": 7
+      },
+      "11": {
+        "verdict": "fail",
+        "fault": "dead segment 12"
+      },
+      "12": {
+        "verdict": "pass",
+        "source_board": 9
+      },
+      "13": {
+        "verdict": "pass",
+        "source_board": 10
+      },
+      "14": {
+        "verdict": "fail",
+        "source_board": 11
+      },
+      "15": {
+        "verdict": "pass",
+        "source_board": 12
+      }
+    }
+  }
+}
